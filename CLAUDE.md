@@ -4,25 +4,33 @@ Standing instructions for Claude (and other contributors) working in this reposi
 
 ## What this repo is
 
-MagnetostaticDesign: target-field design of permanent-magnet arrays, passive shims, and gradient/RF coils for a portable head-optimized MRI, from Patrick McDaniel's PhD thesis ("Computational design and fabrication of portable MRI systems", MIT EECS, 2020). The original MATLAB code lives in `matlab/`. A clean Python rewrite is in progress.
+MagnetostaticDesign: target-field design of permanent-magnet arrays, passive shims, and gradient/RF coils for a portable head-optimized MRI, from Patrick McDaniel's PhD thesis ("Computational design and fabrication of portable MRI systems", MIT EECS, 2020; PDF in `docs/`). The original MATLAB code lives in `matlab/`. A clean Python rewrite is in progress.
+
+## Layout
+
+- `matlab/`: original MATLAB code and data. This is the read-only reference spec.
+- `docs/`: thesis PDF and per-phase docs (`01_findings.md`, `02_requirements.md`, ...). Read these first.
+- `src/<package>/`: the pip-installable Python package (to be created).
+- `tests/`: pytest suite.
+- `examples/`: scripts and notebooks that apply the package to the thesis designs.
+- `outputs/`: generated files (git-ignored).
 
 ## Ground rules
 
 - **`matlab/` is the read-only reference spec.** Never modify, move, or delete anything under `matlab/`.
 - **Rewrite, don't port.** Keep the MATLAB physics and outputs, but write idiomatic, documented Python. Collapse copy-paste variants into parameterized functions.
-- **No paid external solvers.** No MATLAB or COMSOL. Use magpylib (or similar) for magnet fields, and numpy/scipy for everything else.
-- **Every change is validated.** Each step adds pytest tests: analytic physics checks and/or regression checks against saved MATLAB outputs in `matlab/` (loaded with `scipy.io.loadmat`), with explicit tolerances.
+- **No paid external solvers.** No MATLAB or COMSOL. Use magpylib plus magpylib-material-response for magnet fields, with the material response (demagnetization) included, and numpy/scipy for everything else.
+- **Every change is validated.** Each step adds pytest tests: analytic physics checks and/or regression checks against saved MATLAB/COMSOL outputs in `matlab/` (loaded with `scipy.io.loadmat`), with explicit tolerances.
 - **Small steps.** One plan step per branch and per commit/PR. Branch from `python/master`.
 - **Do not push to the remote.** Patrick pushes.
-- Record decisions in `docs/` (one document per phase; see `docs/README.md`).
+- Record decisions in `docs/` (see `docs/README.md`).
 
 ## Environment
 
-- Python >= 3.13, local virtual environment at `.venv/` in the repo root (not committed).
-- Setup instructions will live in the Python README once the package exists.
+- Python >= 3.13, local virtual environment at `.venv/` in the repo root (not committed). The package installs with `pip install -e ".[dev]"`.
 
-## Known conventions (from Phase 1)
+## Known conventions (from Phases 1 and 2)
 
 - In the MATLAB data, field vectors are interleaved `[Bx1, By1, Bz1, Bx2, ...]`, and 3D grids are column-major (MATLAB/Fortran order). Use `order="F"` when reshaping.
-- The stored magnet angles (`tht_adj`, `phi_adj` in `MagStruct_*.mat`) are not the textbook spherical convention. A point-dipole check matched COMSOL only with direction `[sin φ sin θ, −cos φ sin θ, cos θ]`. Verify any convention against saved outputs before relying on it.
+- Magnet blocks in `MagStruct_*.mat`: local dimensions `(xsz, ysz, zsz)`, magnetized along local +z, orientation = intrinsic ZYZ Euler rotation with angles `(phi_adj - 90°, tht_adj, psi_adj)` in degrees. This reproduces the saved COMSOL field to 0.6% with material response included.
 - Units are SI throughout (m, T, A/m, A·m²).
