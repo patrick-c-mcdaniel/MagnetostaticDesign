@@ -111,6 +111,10 @@
 
 Two things beyond the thesis flow made the difference: mutual demagnetization in the loop (`optimize_with_full_solve`), and re-optimizing block directions at the rounded sizes. Quick mode (analytic library, every 4th surface point) runs in about 11 minutes (0.20 mT, 0 overlaps).
 
+**S3.5 Magnet former** (S, added by Patrick 2026-11-30)
+- `former.py`: the 3D-printable holder from thesis Section 3.6. Slots (block + fit tolerance), insertion volumes (slots swept along each block's insertion direction), holders (slots + wall), former = union(holders [+ base]) − union(insertion volumes [+ access holes]), with manifold3d booleans. Automatic insertion-face choice, conflict check and insertion order; optional bridges between neighboring holders for a one-piece print. Notebook `examples/magnet_array/02_magnet_former.ipynb`.
+- Results: both designs give a single watertight former (bridges 40 mm). Thesis design: the automatic faces leave 10 blocked pairs (1,417 mm³ in total) vs 24 (3,442 mm³) with the thesis's hand-picked faces; an insertion order exists for both. M3 design: 22 blocked pairs (2,705 mm³), with an insertion order.
+
 ### M4 Discrete designs
 
 **S4.1 Discrete-option framework and GA** (M)

@@ -10,7 +10,7 @@ import numpy as np
 
 from magnetostatic_design.geometry import ROI, BlockArray
 
-__all__ = ["plot_blocks_3d", "plot_comparison", "plot_planes", "plot_slices"]
+__all__ = ["plot_blocks_3d", "plot_comparison", "plot_meshes", "plot_planes", "plot_slices"]
 
 _AXES = {"x": 0, "y": 1, "z": 2}
 
@@ -225,4 +225,34 @@ def plot_planes(
         f"Top: |B| clipped at {clip * 1e3:.0f} mT. Bottom: deviation from the ROI mean "
         f"({mean * 1e3:.2f} mT). Outline: ROI."
     )
+    return fig
+
+
+def plot_meshes(meshes: dict, *, units: str = "mm", height: int = 650):
+    """Interactive 3D view (plotly) of triangle meshes.
+
+    ``meshes`` maps a legend name to a ``trimesh.Trimesh`` or to a tuple
+    ``(mesh, color, opacity)``. Coordinates are shown in ``units`` ("mm" or "m").
+    """
+    import plotly.graph_objects as go
+
+    scale = 1e3 if units == "mm" else 1.0
+    palette = ["#4c72b0", "#dd8452", "#55a868", "#c44e52", "#8172b3", "#937860"]
+    traces = []
+    for k, (name, item) in enumerate(meshes.items()):
+        mesh, color, opacity = item if isinstance(item, tuple) else (item, None, 1.0)
+        v = np.asarray(mesh.vertices) * scale
+        f = np.asarray(mesh.faces)
+        traces.append(go.Mesh3d(
+            x=v[:, 0], y=v[:, 1], z=v[:, 2], i=f[:, 0], j=f[:, 1], k=f[:, 2],
+            color=color or palette[k % len(palette)], opacity=opacity, name=name,
+            showlegend=True, flatshading=True,
+        ))  # fmt: skip
+    fig = go.Figure(traces)
+    fig.update_layout(
+        height=height,
+        scene={"aspectmode": "data", "xaxis_title": f"x ({units})",
+               "yaxis_title": f"y ({units})", "zaxis_title": f"z ({units})"},
+        margin={"l": 0, "r": 0, "t": 30, "b": 0},
+    )  # fmt: skip
     return fig
