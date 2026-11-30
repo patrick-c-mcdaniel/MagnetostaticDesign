@@ -3,7 +3,10 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.ruff_cache/
 *.egg-info/
+build/
+dist/
 
 # Generated outputs
 outputs/

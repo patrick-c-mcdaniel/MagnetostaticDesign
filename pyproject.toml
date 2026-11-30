@@ -1,0 +1,64 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "magnetostatic-design"
+dynamic = ["version"]
+description = "Target-field design of permanent-magnet arrays and quasi-static coils for low-field MRI."
+readme = "README.md"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [{ name = "Patrick C. McDaniel" }]
+requires-python = ">=3.13"
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Typing :: Typed",
+]
+dependencies = [
+    "numpy>=2.1",
+    "scipy>=1.17.1",
+    "magpylib>=6.3,<7",
+    # alpha package with frequent API changes: pin the minor version (see docs/02_requirements.md, N6)
+    "magpylib-material-response>=0.16,<0.17",
+    "matplotlib>=3.9",
+    "trimesh>=4.5",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+]
+
+[project.urls]
+Repository = "https://github.com/patrick-c-mcdaniel/MagnetostaticDesign"
+
+[tool.hatch.version]
+path = "src/magnetostatic_design/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/magnetostatic_design"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "-m", "not slow"]
+markers = [
+    "slow: long-running tests (full-design solves); run with `pytest -m slow`",
+    "reference: needs the MATLAB reference data in matlab/",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "NPY", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B011"]
