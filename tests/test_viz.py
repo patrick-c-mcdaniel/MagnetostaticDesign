@@ -24,3 +24,14 @@ def test_plot_slices_and_comparison(tmp_path):
     fig = viz.plot_comparison(roi, B, B * 1.001)
     fig.savefig(tmp_path / "cmp.png")
     assert (tmp_path / "cmp.png").stat().st_size > 0
+
+
+def test_plot_planes(tmp_path):
+    import magpylib as magpy
+
+    roi = _toy_roi()
+    src = magpy.magnet.Cuboid(polarization=(0, 0, 1), dimension=(0.02, 0.02, 0.02))
+    src.position = (0, 0, 0.1)
+    fig = viz.plot_planes(src, roi, half_width=0.12, n=21)
+    assert len(fig.axes) == 12  # 6 panels + 6 colorbars
+    fig.savefig(tmp_path / "planes.png")
