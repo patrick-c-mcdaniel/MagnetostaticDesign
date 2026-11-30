@@ -32,6 +32,7 @@ __all__ = [
     "MagnetROIData",
     "OptimizationResult",
     "ReferenceDataNotFoundError",
+    "chapter7_opening_faces",
     "load_block_correction_coefficients",
     "load_block_spec",
     "load_comsol_field_map",
@@ -357,3 +358,29 @@ def load_comsol_field_map(
         raise ValueError(f"expected {int(np.prod(shape))} rows x 6 columns, got {data.shape}")
     cols = [data[:, i].reshape(shape, order="F") for i in range(6)]
     return ComsolFieldMap(x=cols[0], y=cols[1], z=cols[2], B=np.stack(cols[3:], axis=-1))
+
+
+def chapter7_opening_faces() -> np.ndarray:
+    """Opening face (1..6) of each of the 326 blocks of the Chapter 7 design.
+
+    Transcribed from ``FACNUMs`` in ``gen_STL_Blocks_example_200625.m``, where the
+    faces were chosen by hand for the magnet former. Face numbering: 1 = +z, 2 = +x,
+    3 = -z, 4 = -x, 5 = -y, 6 = +y (block-local axes).
+    """
+    f = np.ones(326, dtype=np.int64)
+    # MATLAB 1-based ranges a:b become a-1:b
+    for (a, b), face in {
+        (201, 239): 4,
+        (240, 278): 2,
+        (279, 296): 3,
+        (29, 49): 4,
+        (50, 70): 2,
+        (71, 119): 3,
+        (120, 140): 2,
+        (141, 161): 4,
+    }.items():
+        f[a - 1 : b] = face
+    f[[26 - 1, 166 - 1]] = 4
+    f[296:311] = [3, 6, 5, 2, 6, 5, 6, 4, 4, 4, 5, 5, 1, 4, 5]
+    f[311:326] = [3, 5, 6, 2, 5, 6, 5, 4, 4, 4, 6, 6, 1, 4, 6]
+    return f
