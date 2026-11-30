@@ -28,3 +28,10 @@ Each entry gives what was compared, the numbers, the suspected causes, what was 
 - **Which is right**: the full moments. At 80 mm from a solved ½" block, its L ≤ 5 multipole field matches the exact (magpylib) field to 1.5e-5 with the full moments, and only to 2.0e-4 with the axial-only moments (`tests/test_library.py`).
 - **Status**: explained. The Python library uses the full moments. `tests/test_library.py` checks both the reproduction of `pf_1p05_*` with axial-only charge and the better field accuracy of the full moments.
 
+
+## M4. Optimized homogeneity: Python vs thesis — not a mismatch, recorded for context
+
+- **Compared**: the M3 pipeline from the Halbach start vs the thesis designs, full solve with material response over the volume ROI.
+- **Numbers**: Python rounded (13 sizes) and buildable: range 0.055 mT at 70.0 mT. Thesis: 0.76 mT continuous, 1.02 mT discrete.
+- **Why Python is about 15x better**: (1) the thesis optimizer ran from `fmincon` to a stopping point well above the optimum the same model allows (at the saved `Mout`, the model surface range is 0.72 mT; Python reaches 0.016 mT with the same model form and constraints (and its own block library) when overlaps are allowed); (2) Python folds mutual demagnetization into the optimization (full-solve offset rounds), which the thesis left out; (3) after rounding, Python re-optimizes block directions at the fixed sizes instead of accepting the rounding loss. Not yet checked: sensitivity to manufacturing tolerances (Br spread, angle and position errors), which may dominate at this level.
+- **Status**: open for review by Patrick; no code change expected.

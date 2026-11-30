@@ -88,7 +88,7 @@
 - Validation: *R* reduce/expand round-trip vs the MATLAB index sets; *R* cost and constraints evaluated at the saved `Mout_Run2Example_test.mat` (recorded, compared with what MATLAB reports).
 
 **S3.2 Optimizer** (M)
-- scipy `trust-constr` (default) / SLSQP, progress callback, checkpointing (replaces `Mout_tmp_save.mat`), a "quick" mode on a decimated ROI.
+- scipy SLSQP (default) / `trust-constr`, progress callback, checkpointing (replaces `Mout_tmp_save.mat`), a "quick" mode on a decimated ROI.
 - Validation: *R* starting from the saved solution, the optimizer doesn't degrade it; *E* starting from the Halbach initial guess, it reaches a cost within an agreed margin of the saved Run1/Run2 results with constraints satisfied.
 
 **S3.3 Post-processing to a buildable design** (S)
@@ -98,6 +98,18 @@
 **S3.4 Helmet magnet example** (S)
 - `examples/magnet_array/`: script + notebook, setup → optimize → round → full solve with material response → metrics/plots → STL.
 - Validation: *E* quick mode runs in minutes; full mode reproduces thesis-level homogeneity (differences go in mismatches).
+
+**M3 results (2026-11-30).** The default optimizer is SLSQP (epigraph form, exact gradients), not `trust-constr`. Reproduced: the MATLAB cost and constraints at `Mout_Run2Example_test.mat` (0.7215 mT range, 70.124 mT mean on the surface ROI); rounding the saved design with 26 levels reproduces `Mag_ydims_Rounded_N026_*.mat` exactly (RMS 0.293 mm); the thesis design has 0 overlaps with its example ψ and 22 with ψ = 0. From the Halbach start, the full pipeline (full solves with material response on the 11,617-point volume ROI):
+
+| Design | Mean (mT) | Range (mT) | Overlaps |
+|---|---|---|---|
+| Thesis, continuous (§7.3) | 69.9 | 0.76 | (22 with ψ = 0) |
+| Thesis, discrete | 70.0 | 1.02 | |
+| Python, continuous, no overlaps, 2 full-solve rounds | 69.98 | 0.075 | 0 (1 pair touching a 0.001 mm block) |
+| Python, rounded to 13 sizes only | 70.16 | 1.18 | 18 |
+| Python, rounded, directions re-optimized (`refine_rounded`) | 69.99 | 0.055 | 0 |
+
+Two things beyond the thesis flow made the difference: mutual demagnetization in the loop (`optimize_with_full_solve`), and re-optimizing block directions at the rounded sizes. Quick mode (analytic library, every 4th surface point) runs in about 11 minutes (0.20 mT, 0 overlaps).
 
 ### M4 Discrete designs
 
