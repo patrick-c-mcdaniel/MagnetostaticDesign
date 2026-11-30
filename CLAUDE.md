@@ -10,7 +10,7 @@ MagnetostaticDesign: target-field design of permanent-magnet arrays, passive shi
 
 - `matlab/`: original MATLAB code and data. This is the read-only reference spec.
 - `docs/`: thesis PDF and per-phase docs (`01_findings.md`, `02_requirements.md`, ...). Read these first.
-- `src/<package>/`: the pip-installable Python package (to be created).
+- `src/magnetostatic_design/`: the pip-installable package `magnetostatic-design` (BSD 3-Clause; to be created).
 - `tests/`: pytest suite.
 - `examples/`: scripts and notebooks that apply the package to the thesis designs.
 - `outputs/`: generated files (git-ignored).
@@ -23,6 +23,8 @@ MagnetostaticDesign: target-field design of permanent-magnet arrays, passive shi
 - **Every change is validated.** Each step adds pytest tests: analytic physics checks and/or regression checks against saved MATLAB/COMSOL outputs in `matlab/` (loaded with `scipy.io.loadmat`), with explicit tolerances.
 - **Small steps.** One plan step per branch and per commit/PR. Branch from `python/master`.
 - **Do not push to the remote.** Patrick pushes.
+- **Accuracy metric**: relative vector RMSE over ROI voxels, `sqrt(sum|B_py - B_ref|^2 / sum|B_ref|^2)`, target < 0.5% vs the saved COMSOL field map.
+- **Material response**: precompute single-block fields (with self-demagnetization) as multipole coefficients for the optimizer; solve the full design with self- and mutual demagnetization only after optimization (see `docs/02_requirements.md`, D13).
 - Record decisions in `docs/` (see `docs/README.md`).
 
 ## Environment

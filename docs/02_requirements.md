@@ -1,6 +1,6 @@
 # Phase 2: Requirements for the Python rewrite
 
-*Drafted 2026-11-29 from the Phase 1 findings and Patrick's decisions. Status: draft for review.*
+*Drafted 2026-11-29 from the Phase 1 findings and Patrick's decisions; updated 2026-11-30 with his answers to the open questions (D9–D14). Status: draft for review.*
 
 ## 1. Goal
 
@@ -18,16 +18,22 @@ A clean, documented, pip-installable Python package that reproduces every design
 | D6 | External PyPI dependencies are fine. |
 | D7 | Field computation uses magpylib (or similar) in place of both COMSOL uses. **Modeling the magnet material's response (self- and mutual demagnetization) is required**, not optional. |
 | D8 | The thesis PDF (`docs/McDaniel_ThesisPhD_EECS_200807.pdf`, 55.9 MB) is the reference for equations and figures. It is a local file and isn't committed yet. Committing it (possibly via Git LFS) is Patrick's call. |
+| D9 | **Accuracy metric**: relative vector RMSE over the ROI voxels, `sqrt(Σ‖B_py − B_ref‖² / Σ‖B_ref‖²)`. Target: **< 0.5%** against the saved COMSOL field map in the full regression test. This may be tuned during development. Spatial error maps (Python vs COMSOL) are a required diagnostic output. |
+| D10 | Distribution name `magnetostatic-design` (import name `magnetostatic_design`). |
+| D11 | License: BSD 3-Clause. |
+| D12 | Both continuous and discrete magnet parametrizations must be supported. Start with continuous (the Chapter 7 helmet B0 magnet). The design must leave room for discrete problems solved with genetic algorithms (shims, Chapter 6-style designs). |
+| D13 | **Material response follows the thesis approach.** Precompute the field of single magnet blocks of each size, with self-demagnetization, and reduce it to spherical-harmonic (multipole) coefficients, so that the optimizer uses those. The material response is not recomputed inside the optimization loop. The full design, with self- and mutual demagnetization, is solved once after optimization for validation. |
+| D14 | `.biot` export is dropped (it can be added later if needed). |
 
 ## 3. Repository layout (target)
 
 ```
 pyproject.toml              package metadata, dependencies, tool config (ruff, pytest)
 README.md                   what this is, install, quick start, link to thesis
-LICENSE                     (to choose; see open questions)
+LICENSE                     BSD 3-Clause
 CLAUDE.md                   standing rules for contributors / Claude
 docs/                       thesis PDF + phase docs (01_findings, 02_requirements, 03_plan, ...)
-src/magnetostatic_design/   the installable package (name to confirm)
+src/magnetostatic_design/   the installable package (`pip install magnetostatic-design`)
 tests/                      pytest suite: unit, physics, and regression-vs-MATLAB tests
 examples/
   magnet_array/             scripts + notebook reproducing HeadOptimizedMagnetArray
@@ -49,15 +55,17 @@ Generated outputs (large matrices, results, STLs) go in a git-ignored `outputs/`
 
 ### 4.2 Core: magnetic field computation (`fields`)
 - R4. Field of permanent-magnet cuboid arrays via magpylib's analytic cuboid solution, as the default.
-- R5. **Material response**: a linear recoil model (μr or χ per block, from Br and coercivity or the datasheet μr), solved for the whole array including mutual interaction, via `magpylib-material-response`. Configurable discretization (cells per block), so accuracy can be traded against speed.
-- R6. Fast linear "field matrix" mode for the optimizer inner loop (B = A·m for fixed geometry), with the material response available either inside the loop or as an outer correction step (to be decided in Phase 3 by benchmarking).
+- R5. **Block library precomputation (replaces COMSOL use (a) and `BlockMultipoleComp`)**: for a block family (fixed dimensions plus one or more size parameters, material Br and μr or χ), solve each single block with self-demagnetization (`magpylib-material-response`), then extract its multipole coefficients up to a configurable degree (L = 5 as in the thesis). Store them as a function of block size (tabulated + interpolated, or as a polynomial correction to the analytic uniform-cuboid terms, as in the MATLAB code). The library is cached to disk and reusable across designs. It is validated against the saved `pf_1p05_*` coefficients and against direct single-block field evaluation.
+- R6. **In-optimization field model**: B at ROI points = sum of rotated, translated block multipoles (Wigner/real-SH rotation, as in thesis §3.4.5), using precomputed per-position field matrices (as the MATLAB D1/D3/D5 matrices). This model excludes mutual demagnetization by design.
+- R6b. **Full-design validation (replaces COMSOL use (b))**: solve the complete final design, with self- and mutual demagnetization, via `magpylib-material-response` (configurable cells per block). Report the field map, the in-optimization-model vs full-solve difference, and the metrics from R8.
+- R6c. Discrete block options (for GA problems): precomputed per-option fields superposed during optimization, including the Chapter 6 trick of shifting precomputed field maps on a grid.
 - R7. Biot-Savart field of wire paths (polylines) and surface current distributions for coils.
 - R8. Field post-processing: |B|, mean, inhomogeneity (ppm, range/mean and std/mean), gradient linearity/efficiency, spherical-harmonic decomposition.
 
 ### 4.3 Design optimization (`design`)
-- R9. **B0 magnet array**: continuous optimization of block magnetization/orientation (and block size, see Q4) to minimize inhomogeneity, subject to a minimum mean field and per-block magnetization limits. Replaces `fmincon` with scipy (`trust-constr`/SLSQP), using analytic gradients where practical.
-- R10. Conversion of an optimization result into a manufacturable block spec, with discrete block sizes, Euler angles, and user-adjustable third angles (ψ) to avoid self-intersection, plus an intersection check.
-- R11. **Passive shim array**: discrete (0/1/2-size) block optimization against a measured or target field. Replaces `ga`.
+- R9. **B0 magnet array (first target: Chapter 7 helmet)**: continuous optimization of block y-size and two orientation angles to minimize inhomogeneity, subject to a minimum mean field and per-block magnetization limits. Replaces `fmincon` with scipy (`trust-constr`/SLSQP), using analytic gradients where practical.
+- R10. Conversion of an optimization result into a manufacturable block spec: rounding to a user-chosen discrete set of block sizes (the thesis used 13), reporting the RMS size error, Euler angles, and user-adjustable third angles (ψ) to avoid self-intersection, plus an intersection check.
+- R11. **Discrete designs (passive shim array, and general discrete block arrays)**: discrete block-option optimization against a measured or target field. Replaces `ga`; the optimizer interface is shared with the continuous case where possible.
 - R12. **Coils (gradient, RF)**: stream-function boundary-element design on a triangle mesh, i.e. basis functions, field (C), resistance (R), optional inductance (L) matrices, boundary-node reduction, and Tikhonov / generalized Tikhonov solves. Optional constrained QP via cvxpy.
 - R13. Stream function → wire paths: mesh upsampling, isocontours, decimation, and smoothing.
 
@@ -65,7 +73,6 @@ Generated outputs (large matrices, results, STLs) go in a git-ignored `outputs/`
 - R14. Read MATLAB `.mat` reference data (scipy), OBJ/STL meshes, and the COMSOL text field export.
 - R15. STL export: magnet blocks, tolerance "plugs", "coffers"; 2D and 3D coil windings, as combined and per-winding files. The meshes must be watertight (checked in tests).
 - R16. Export field maps (`.npz`/CSV, optionally VTK) and block specs (JSON/CSV).
-- R17. `.biot` export (Biot-Savart program format) for compatibility. Lower priority (Q6).
 
 ### 4.5 Visualization (`viz`)
 - R18. 2D: slice mosaics of |B| or components with ROI masks, convergence plots, stream-function plots on the mesh (matplotlib).
@@ -78,8 +85,9 @@ Generated outputs (large matrices, results, STLs) go in a git-ignored `outputs/`
 ## 5. Validation requirements
 
 - V1. Every module has unit tests. Every physics routine has at least one analytic test (dipole, uniformly magnetized sphere with and without χ, cuboid, current loop on axis, ideal gradient).
-- V2. Regression tests against saved MATLAB outputs, with explicit tolerances. Tolerances are provisional until Patrick sets the accuracy metric (Q1).
-- V3. **Magnet field acceptance test**: the Python field of the final example design must match the saved COMSOL field map (`Dat_example_..._vol7m.txt`) over the ROI. Current measurement (see §7): 0.60% relative vector error and 0.04% mean-field error with material response included.
+- V2. Regression tests against saved MATLAB outputs, with explicit tolerances. Field comparisons use the D9 metric.
+- V3. **Magnet field acceptance test**: the Python full-design field (R6b) of the final example design must match the saved COMSOL field map (`Dat_example_..._vol7m.txt`) over the ROI with relative vector RMSE < 0.5% (D9). Current measurement (see §7): 0.60%, so this does not pass yet. Closing the gap is the first validation task in Phase 3.
+- V3b. The block library (R5) must reproduce the saved MATLAB correction coefficients `pf_1p05_*` (tolerance to be set once the comparison exists), and the in-optimization model (R6) must reproduce the full single-block field to the D9 metric.
 - V4. Optimizers are validated on outcome metrics (inhomogeneity, mean field, constraint satisfaction), not on matching the MATLAB parameters exactly, since a different optimizer will find a different but comparable optimum.
 - V5. CI (GitHub Actions) runs the fast test suite on Windows and Linux on every PR. Slow "full" tests are marked and run on demand.
 
@@ -119,11 +127,21 @@ So including the material response cuts the error by about 3× and brings the me
 - Nonlinear behavior (operating beyond the knee of the demagnetization curve) is supported through `BHCurve` in the cell solver. At ~70 mT in an array like this, the blocks should stay in the linear region, but the package lets us check that.
 - Maturity risk: it's alpha, single-maintainer, with frequent API changes (see N6). Fallback if it becomes unusable: a self-written linear method-of-moments solver on cuboid cells using magpylib's cuboid fields as the kernel. That's a few hundred lines, and we can validate it against the same tests.
 
-## 8. Open questions for Patrick
+## 8. Does the precompute-then-validate approach match the MATLAB code and the thesis?
 
-1. **Accuracy metric**: which quantities and tolerances define "accurate enough" (e.g. mean |B| within x%, inhomogeneity within y ppm, vector error within z%)? Until you set them, I'll use the measured numbers above as provisional regression thresholds.
-2. **Package name**: `magnetostatic_design` (import) / `magnetostatic-design` (PyPI)? Or something shorter?
-3. **License**: the repo has no LICENSE file, so legally others can't reuse the code. MIT or BSD-3 would match the ecosystem. Your choice.
-4. **Block sizes in the B0 optimization**: keep continuous y-size as a design variable (as in MATLAB), or optimize over a discrete set of purchasable sizes from the start?
-5. **Material response in the optimizer loop**: include it in every iteration (more accurate, slower), or optimize with the linear model and correct afterwards with a few outer iterations? I'd benchmark both in Phase 3 unless you have a preference from experience.
-6. **`.biot` export and the Inventor formers**: still useful to you, or can `.biot` be dropped and the formers be documented-only?
+Yes. This is what both did:
+- `BlockMultipoleComp/` simulated a single 1"×y×1" N52 block, magnetized along z with μr = 1.05, in COMSOL for 20 y-sizes. It then projected the field onto spherical harmonics up to L = 5, subtracted the analytic uniform-cuboid multipoles, and fit 5th-order polynomials in y to the differences (`pf_1p05_L{1,3,5}M*`). Self-demagnetization lives entirely in those corrections.
+- `Bcomp135_Mred` evaluates analytic multipoles + polynomial corrections for each block's size, rotates them with real-SH rotation matrices, and multiplies by the precomputed D1/D3/D5 field matrices. The optimizer never sees mutual demagnetization.
+- Thesis §3.4.5 describes the same thing ("interpolating along these six curves"). §7.3 states that the final design was simulated in COMSOL and matched the in-optimization computation.
+- Chapter 6 (the earlier discrete design) used a different precompute: full COMSOL field maps per block option, superposed and grid-shifted during a `ga` search. That is the model for R6c.
+
+Differences or open points:
+1. **The 0.5% target isn't met yet** (0.60% today). The likely cause is that I used continuous block sizes while the COMSOL model looks like the rounded design.
+2. **Which design is in the saved COMSOL file?** Its file name says `Rounded_N026`, but the thesis says the sizes were rounded to 13 values. The thesis also gives 1.09% (continuous) and 1.46% (discrete) ROI range, while this file shows 1.93% over `ROImsk_or_vol`. That points to either a different design or a different ROI mask. Patrick may remember; otherwise Phase 3 checks it against `Mag_ydims_Rounded_N026_*.mat`.
+3. The MATLAB method is specific to one block family (1"×y×1", magnetized along local z, one size parameter). The Python library generalizes the precompute to any block family and material, using the same API.
+4. Python doesn't need COMSOL's numerical smoothing, the 8-fold symmetrization, or the finite-difference charge density used in `procComsol_all_*`. It can compute the multipoles of the solved block directly from the cell polarizations, which are available exactly.
+
+## 9. Remaining open questions
+
+1. Is the saved COMSOL field (`Dat_example_200625_N026_..._vol7m.txt`) the rounded or the continuous design, and with which ROI mask was the thesis' 1.09% / 1.46% computed?
+2. Should the thesis PDF be committed (possibly via Git LFS) or stay local?
