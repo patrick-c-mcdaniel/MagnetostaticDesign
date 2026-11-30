@@ -8,6 +8,7 @@
 - **Definition of done** for every step: the code has docstrings and type hints; new tests pass; the full fast suite passes; `ruff` is clean; the step's validation numbers are written into the PR description and, if anything is unresolved, into `docs/mismatches.md`.
 - **Where it runs**: Claude develops and runs the tests in its cloud workspace, on a copy of the repo's reference data. Then, on Patrick's Windows machine, it writes the files, runs the tests in `.venv`, and commits locally. Patrick reviews and pushes.
 - **Validation types**: *A* = analytic physics test, *R* = regression vs saved MATLAB/COMSOL outputs, *C* = cross-check between two Python methods, *E* = an example runs end to end.
+- **Milestone summary notebook**: every milestone (M1 onward) ends with a Jupyter notebook in `examples/milestones/` that runs the milestone's tests, tabulates the results and validation numbers, and demonstrates each new capability with plots, so that Patrick can review what the milestone does. It is the milestone's last step, on its own branch.
 - Sizes are rough: S ≈ one sitting, M ≈ a few sittings, L ≈ split further when we get there.
 
 ## 2. Milestones at a glance
@@ -76,6 +77,9 @@
 **S2.4 Design forward model** (S)
 - `model.MultipoleArrayModel(positions, library, roi)`: B(ROI) as a function of (y-size, θ, φ, ψ) for every block, vectorized.
 - Validation: *R* forward model on the thesis design vs S1.2 full solve (report the difference: this is the "in-optimization vs final" gap the thesis accepted); *R* vs COMSOL.
+- Result (M2): 0.26% vs the full solve, 0.32% vs COMSOL, 0.0095% between the Python and MATLAB libraries, 2.5e-6 from truncating at L = 5. One evaluation on the 1,753-point surface ROI takes 25 to 40 ms with precomputed field matrices.
+
+*Milestone M2 deliverable*: `examples/milestones/M2_multipole_model.ipynb`, which runs the M2 tests, tabulates the validation numbers, and demonstrates the multipole model.
 
 ### M3 Continuous B0 design (Chapter 7 helmet)
 

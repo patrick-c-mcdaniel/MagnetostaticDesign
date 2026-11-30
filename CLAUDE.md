@@ -26,6 +26,7 @@ MagnetostaticDesign: target-field design of permanent-magnet arrays, passive shi
 - **Accuracy metric**: relative vector RMSE over ROI voxels, `sqrt(sum|B_py - B_ref|^2 / sum|B_ref|^2)`, target ≤ 0.6% vs the saved COMSOL field map.
 - **Material response**: precompute single-block fields (with self-demagnetization) as multipole coefficients for the optimizer; solve the full design with self- and mutual demagnetization only after optimization (see `docs/02_requirements.md`, D13).
 - **Unresolved discrepancies** (Python vs COMSOL vs thesis) go in `docs/mismatches.md`, then work continues. Don't stall on historical questions.
+- **Every milestone ends with a summary notebook.** `examples/milestones/M<n>_<name>.ipynb` runs that milestone's tests and shows the results (a pass/fail table plus the key validation numbers), then demonstrates each new capability with plots. It runs end to end from a fresh `.venv` with `pip install -e ".[dev,notebook]"`, and is committed without outputs. This is part of the milestone's definition of done.
 - Record decisions in `docs/` (see `docs/README.md`).
 
 ## Environment
@@ -36,4 +37,6 @@ MagnetostaticDesign: target-field design of permanent-magnet arrays, passive shi
 
 - In the MATLAB data, field vectors are interleaved `[Bx1, By1, Bz1, Bx2, ...]`, and 3D grids are column-major (MATLAB/Fortran order). Use `order="F"` when reshaping.
 - Magnet blocks in `MagStruct_*.mat`: local dimensions `(xsz, ysz, zsz)`, magnetized along local +z, rotation `R = Rz(phi) @ Rx(theta) @ Rz(psi)` (scipy `from_euler("ZXZ", [phi_adj, tht_adj, psi_adj], degrees=True)`), as in the MATLAB COMSOL builder and STL writer. Implemented in `magnetostatic_design.geometry.BlockArray`. With material response it reproduces the saved COMSOL field to 0.07%.
+- Multipoles (`multipole.py`): real spherical harmonics without the Condon-Shortley phase, ordered m = -l..l; moments `q_lm = sqrt(4π/(2l+1)) ∫ ρ r^l Y_lm` with ρ = -div M (so degree 1 is (m_y, m_z, m_x)). Rotations: `D(Rz(φ)Ry(θ)Rz(ψ)) = X(φ) J X(θ) J X(ψ)`, identical to `Bcomp135_Mred.m`.
+- Optimizer angles vs block-spec angles (`Mred2BSfile.m`): `phi_adj = φ + 90°`, `tht_adj = θ`, `psi_adj = ψ − 90°`. The optimizer used ψ = 0 (`psi_adj = −90°`). The example block spec loads nonzero ψ from `Mag_psi_adj_ExampleNonzero_200625.mat`, which degrades the homogeneity from 0.74 to 1.29 mT (see `docs/mismatches.md`, M1).
 - Units are SI throughout (m, T, A/m, A·m²).
