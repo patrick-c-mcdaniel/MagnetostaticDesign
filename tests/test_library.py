@@ -75,12 +75,56 @@ def test_save_load_roundtrip(tmp_path):
     assert back.source == lib.source and back.material == lib.material
 
 
+def test_comsol_post_processing_explains_pf_corrections(ref_root):
+    """R: keeping only the axial charge -dMz/dz (as procComsol_all_190311_Mz.m does)
+    reproduces every pf_1p05_* correction; the full moments differ (mismatches M3)."""
+    from magnetostatic_design.io.reference import load_block_correction_coefficients
+
+    pf = load_block_correction_coefficients(root=ref_root)
+    ana = BlockLibrary.analytic()
+    ys = np.linspace(0.001, INCH, 30)
+    scale = {(l, m): np.abs(ana.moments(ys)[l][:, m + l]).max() for l, m in pf.terms}
+    for y in (0.00635, 0.019):
+        a = ana.moments([y])
+        axial = solve_block_moments((INCH, y, INCH), Material(), cells=1000, axial_charge_only=True)
+        full = solve_block_moments((INCH, y, INCH), Material(), cells=1000)
+        corr = pf.evaluate(y)
+        for i, (l, m) in enumerate(pf.terms):
+            k, s = m + l, scale[(l, m)]
+            assert abs(axial[l][k] - a[l][0, k] - corr[i]) < 2e-3 * s
+        assert abs(full[3][3] - axial[3][3]) > 3e-3 * scale[(3, 0)]  # the transverse part matters
+
+
+def test_full_moments_describe_the_field_better_than_axial_only():
+    """C: exact moments of a solved block predict its field 10x better than axial-only ones."""
+    import magpylib_material_response as mmr
+    from magpylib_material_response.meshing import mesh_Cuboid
+
+    mmr.disable_logging()
+    mat, dims = Material(), (INCH, 0.0127, INCH)
+    block = magpy.magnet.Cuboid(polarization=(0, 0, mat.remanence), dimension=dims)
+    block.susceptibility = mat.susceptibility
+    col = mmr.solve_cells(magpy.Collection(mesh_Cuboid(block, target_elems=1000)))
+    d = np.random.default_rng(5).normal(size=(200, 3))
+    pts = d / np.linalg.norm(d, axis=1)[:, None] * 0.08
+    ref = col.getB(pts)
+
+    def err(q):
+        b = mp.multipole_field(pts, np.zeros((1, 3)), {l: q[l][None] for l in (1, 3, 5)})
+        return np.linalg.norm(b - ref) / np.linalg.norm(ref)
+
+    full = err(solve_block_moments(dims, mat, cells=1000))
+    axial = err(solve_block_moments(dims, mat, cells=1000, axial_charge_only=True))
+    assert full < 3e-5 and axial > 5 * full
+
+
 @pytest.mark.slow
 def test_python_library_vs_comsol_corrections(ref_root):
     """R: self-demagnetization corrections vs the COMSOL-fitted pf_1p05_* (see mismatches M3).
 
     The dipole correction agrees to < 0.1% of itself. The degree-3/5 corrections differ by
-    up to 4.4% of the analytic term (L3M0) and are recorded rather than asserted tightly.
+    up to 4.4% of the analytic term (L3M0), because the COMSOL post-processing kept only
+    the axial charge (see the test above).
     """
     from magnetostatic_design.io.reference import load_block_correction_coefficients
 

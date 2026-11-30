@@ -33,11 +33,18 @@ def solve_block_moments(
     material: Material,
     lmax: int = 5,
     cells: int = 1000,
+    axial_charge_only: bool = False,
 ) -> list[np.ndarray]:
     """Moments (list over l of (2l+1,)) of one block magnetized along +z, with self-demag.
 
     The block is meshed into about ``cells`` cuboid cells and solved with
     magpylib-material-response; the moments are summed exactly over the cells.
+
+    ``axial_charge_only=True`` drops the transverse (x, y) magnetization that the
+    demagnetizing field induces, keeping only the charge ``-dMz/dz``. That reproduces
+    the post-processing in ``BlockMultipoleComp/procComsol_all_190311_Mz.m`` (and hence
+    the ``pf_1p05_*`` corrections) to about 0.05% of each analytic term, but it is less
+    accurate: see ``docs/mismatches.md``, M3. Use the default for real work.
     """
     import magpylib as magpy
     from magpylib_material_response import disable_logging, solve_cells
@@ -53,6 +60,8 @@ def solve_block_moments(
     pos = np.array([s.position for s in srcs])
     rot = np.array([s.orientation.as_matrix() for s in srcs])
     pol = np.array([s.orientation.apply(s.polarization) for s in srcs])
+    if axial_charge_only:
+        pol[:, :2] = 0.0
     return uniform_cuboid_moments(dims, pol / MU0, lmax, centers=pos, rotations=rot)
 
 
