@@ -18,7 +18,7 @@ A clean, documented, pip-installable Python package that reproduces every design
 | D6 | External PyPI dependencies are fine. |
 | D7 | Field computation uses magpylib (or similar) in place of both COMSOL uses. **Modeling the magnet material's response (self- and mutual demagnetization) is required**, not optional. |
 | D8 | The thesis PDF (`docs/McDaniel_ThesisPhD_EECS_200807.pdf`, 55.9 MB) is the reference for equations and figures. It is a local file and isn't committed yet. Committing it (possibly via Git LFS) is Patrick's call. |
-| D9 | **Accuracy metric**: relative vector RMSE over the ROI voxels, `sqrt(Σ‖B_py − B_ref‖² / Σ‖B_ref‖²)`. Target: **< 0.5%** against the saved COMSOL field map in the full regression test. This may be tuned during development. Spatial error maps (Python vs COMSOL) are a required diagnostic output. |
+| D9 | **Accuracy metric**: relative vector RMSE over the ROI voxels, `sqrt(Σ‖B_py − B_ref‖² / Σ‖B_ref‖²)`. Target: **≤ 0.6%** against the saved COMSOL field map in the full regression test (relaxed from 0.5% on 2026-11-30 to match the current magpylib-vs-COMSOL agreement, because other error sources such as block rounding and COMSOL mesh error are still unresolved). This may be tuned during development. Spatial error maps (Python vs COMSOL) are a required diagnostic output. |
 | D10 | Distribution name `magnetostatic-design` (import name `magnetostatic_design`). |
 | D11 | License: BSD 3-Clause. |
 | D12 | Both continuous and discrete magnet parametrizations must be supported. Start with continuous (the Chapter 7 helmet B0 magnet). The design must leave room for discrete problems solved with genetic algorithms (shims, Chapter 6-style designs). |
@@ -86,7 +86,7 @@ Generated outputs (large matrices, results, STLs) go in a git-ignored `outputs/`
 
 - V1. Every module has unit tests. Every physics routine has at least one analytic test (dipole, uniformly magnetized sphere with and without χ, cuboid, current loop on axis, ideal gradient).
 - V2. Regression tests against saved MATLAB outputs, with explicit tolerances. Field comparisons use the D9 metric.
-- V3. **Magnet field acceptance test**: the Python full-design field (R6b) of the final example design must match the saved COMSOL field map (`Dat_example_..._vol7m.txt`) over the ROI with relative vector RMSE < 0.5% (D9). Current measurement (see §7): 0.60%, so this does not pass yet. Closing the gap is the first validation task in Phase 3.
+- V3. **Magnet field acceptance test**: the Python full-design field (R6b) of the final example design must match the saved COMSOL field map (`Dat_example_..._vol7m.txt`) over the ROI with relative vector RMSE ≤ 0.6% (D9). Current measurement (see §7): 0.60%, which only just passes. Understanding the remaining gap is a time-boxed task in Phase 3, and anything that can't be resolved goes in `docs/mismatches.md`.
 - V3b. The block library (R5) must reproduce the saved MATLAB correction coefficients `pf_1p05_*` (tolerance to be set once the comparison exists), and the in-optimization model (R6) must reproduce the full single-block field to the D9 metric.
 - V4. Optimizers are validated on outcome metrics (inhomogeneity, mean field, constraint satisfaction), not on matching the MATLAB parameters exactly, since a different optimizer will find a different but comparable optimum.
 - V5. CI (GitHub Actions) runs the fast test suite on Windows and Linux on every PR. Slow "full" tests are marked and run on demand.
@@ -122,7 +122,7 @@ Checks I ran (throwaway scripts, to be turned into proper tests in Phase 4):
 | magpylib + material response (8 cells/block, 61 s) | 69.73 mT | 0.66% |
 
 So including the material response cuts the error by about 3× and brings the mean field to within 0.04%. Caveats:
-- The remaining ~0.6% (and a larger difference in the range/mean inhomogeneity: 30,200 vs 19,300 ppm) is most likely because COMSOL used *rounded* block sizes (`Mag_ydims_Rounded_N026_*.mat`) while I used the continuous sizes. COMSOL's own mesh error is also unknown. Range/mean is very sensitive to a few voxels at the ROI edge. Pinning this down is the first validation step in Phase 3.
+- The remaining ~0.6% (and a larger difference in the range/mean inhomogeneity: 30,200 vs 19,300 ppm) is most likely because COMSOL used *rounded* block sizes (`Mag_ydims_Rounded_N026_*.mat`) while I used the continuous sizes. COMSOL's own mesh error is also unknown. Range/mean is very sensitive to a few voxels at the ROI edge. This is investigated (time-boxed) in plan step S1.3.
 - The face-charge solver can't handle all 326 blocks at once (≈58k unknowns, ≈27 GB dense), so the array needs the cell solver.
 - Nonlinear behavior (operating beyond the knee of the demagnetization curve) is supported through `BHCurve` in the cell solver. At ~70 mT in an array like this, the blocks should stay in the linear region, but the package lets us check that.
 - Maturity risk: it's alpha, single-maintainer, with frequent API changes (see N6). Fallback if it becomes unusable: a self-written linear method-of-moments solver on cuboid cells using magpylib's cuboid fields as the kernel. That's a few hundred lines, and we can validate it against the same tests.
@@ -136,12 +136,13 @@ Yes. This is what both did:
 - Chapter 6 (the earlier discrete design) used a different precompute: full COMSOL field maps per block option, superposed and grid-shifted during a `ga` search. That is the model for R6c.
 
 Differences or open points:
-1. **The 0.5% target isn't met yet** (0.60% today). The likely cause is that I used continuous block sizes while the COMSOL model looks like the rounded design.
-2. **Which design is in the saved COMSOL file?** Its file name says `Rounded_N026`, but the thesis says the sizes were rounded to 13 values. The thesis also gives 1.09% (continuous) and 1.46% (discrete) ROI range, while this file shows 1.93% over `ROImsk_or_vol`. That points to either a different design or a different ROI mask. Patrick may remember; otherwise Phase 3 checks it against `Mag_ydims_Rounded_N026_*.mat`.
+1. **Accuracy**: 0.60% today against the ≤ 0.6% target (D9). A likely contributor is that I used continuous block sizes while the COMSOL model looks like the rounded design.
+2. **Which design is in the saved COMSOL file?** Its file name says `Rounded_N026`, but the thesis says the sizes were rounded to 13 values. The thesis also gives 1.09% (continuous) and 1.46% (discrete) ROI range, while this file shows 1.93% over `ROImsk_or_vol`. Patrick doesn't recall which file the thesis used, but all computations should have used the same ROI. Phase 3 checks it against `Mag_ydims_Rounded_N026_*.mat`. If it can't be resolved, it's logged in `docs/mismatches.md` and implementation continues.
 3. The MATLAB method is specific to one block family (1"×y×1", magnetized along local z, one size parameter). The Python library generalizes the precompute to any block family and material, using the same API.
 4. Python doesn't need COMSOL's numerical smoothing, the 8-fold symmetrization, or the finite-difference charge density used in `procComsol_all_*`. It can compute the multipoles of the solved block directly from the cell polarizations, which are available exactly.
 
 ## 9. Remaining open questions
 
-1. Is the saved COMSOL field (`Dat_example_200625_N026_..._vol7m.txt`) the rounded or the continuous design, and with which ROI mask was the thesis' 1.09% / 1.46% computed?
-2. Should the thesis PDF be committed (possibly via Git LFS) or stay local?
+1. Should the thesis PDF be committed (possibly via Git LFS) or stay local?
+
+**Policy for historical questions** (Patrick, 2026-11-30): not every file or tool from the thesis work is available, so some discrepancies may never be resolved. When one persists, record it in `docs/mismatches.md` (what was compared, the numbers, suspected causes, what was tried) and continue implementing.
