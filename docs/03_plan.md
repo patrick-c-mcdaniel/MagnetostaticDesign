@@ -113,7 +113,7 @@ Two things beyond the thesis flow made the difference: mutual demagnetization in
 
 **S3.5 Magnet former** (S, added by Patrick 2026-11-30)
 - `former.py`: the 3D-printable holder from thesis Section 3.6. Slots (block + fit tolerance), insertion volumes (slots swept along each block's insertion direction), holders (slots + wall), former = union(holders [+ base]) − union(insertion volumes [+ access holes]), with manifold3d booleans. Automatic insertion-face choice, conflict check and insertion order; optional bridges between neighboring holders for a one-piece print. Notebook `examples/magnet_array/02_magnet_former.ipynb`.
-- Results: both designs give a single watertight former (bridges 40 mm). Thesis design: the automatic faces leave 10 blocked pairs (1,417 mm³ in total) vs 24 (3,442 mm³) with the thesis's hand-picked faces; an insertion order exists for both. M3 design: 22 blocked pairs (2,705 mm³), with an insertion order.
+- Results: both designs give a single watertight former (bridges 40 mm). Insertion faces point outward (away from the nearest ROI voxel) unless that cuts more than 50 mm³ out of a neighbor's pocket (Patrick 2026-11-30: keep the inner surface clear for bosses, shims and RF coils). Thesis design: 26 inward blocks (hand-picked faces: 28), 18 blocked pairs, 1,574 mm³ (hand-picked: 24, 3,442 mm³). M3 design: 19 inward blocks, all near the opening (18 in the inner ring of 30 small blocks), down from 56; 36 blocked pairs, 2,912 mm³. An insertion order exists for both.
 
 ### M4 Discrete designs
 

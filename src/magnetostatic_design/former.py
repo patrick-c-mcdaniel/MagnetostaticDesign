@@ -45,8 +45,10 @@ __all__ = [
     "build_former",
     "choose_insertion_faces",
     "face_directions",
+    "face_options",
     "insertion_conflicts",
     "insertion_order",
+    "outward_directions",
     "radial_directions",
 ]
 
@@ -83,61 +85,141 @@ def radial_directions(blocks: BlockArray, center: np.ndarray | None = None) -> n
     return np.divide(d, n, out=np.zeros_like(d), where=n > 0)  # 0 for a block at center
 
 
-def choose_insertion_faces(
+def outward_directions(
+    blocks: BlockArray,
+    interior: np.ndarray | None = None,
+    center: np.ndarray | None = None,
+) -> np.ndarray:
+    """Unit vectors (N, 3) pointing from the inside of the array out through each block.
+
+    With ``interior`` (points inside the array, e.g. the ROI voxels), the direction is
+    from the nearest interior point to the block center, which follows the shape of the
+    array (on the helmet's cylindrical part it is perpendicular to the axis, not radial
+    from the origin). Otherwise it is :func:`radial_directions` from ``center``.
+    """
+    if interior is None:
+        return radial_directions(blocks, center)
+    pts = np.asarray(interior, float)
+    _, k = cKDTree(pts).query(blocks.positions)
+    d = blocks.positions - pts[k]
+    n = np.linalg.norm(d, axis=1, keepdims=True)
+    return np.divide(d, n, out=np.zeros_like(d), where=n > 0)
+
+
+def face_options(
     blocks: BlockArray,
     *,
-    center: np.ndarray | None = None,
-    min_outward: float | None = None,
     tolerance: float = 0.05e-3,
     insertion_length: float = 30e-3,
     wall: float = 3e-3,
-) -> np.ndarray:
-    """Pick each block's opening face (1..6) to avoid insertion conflicts.
+) -> tuple[np.ndarray, np.ndarray]:
+    """For every block and face (1..6): how much its insertion volume cuts into others.
 
-    By default all six faces are candidates: a channel that runs into empty space (such
-    as the inside of a helmet) costs nothing, and the thesis design inserts some blocks
-    from the inside. With ``min_outward``, only faces whose normal has at least that
-    dot product with the radial direction from ``center`` are candidates.
-
-    Each block gets the candidate whose insertion volume cuts the least volume out of
-    other blocks' slots, then the least coffer-wall volume, then the most outward one.
-    A block's choice only changes its own insertion volume, so choosing block by block
-    is exact for this objective. Check the result with :func:`insertion_conflicts` and
-    :func:`insertion_order`.
+    Returns ``(blocked, walls)``, each (N, 6) in m^3 (column k is face k + 1):
+    ``blocked`` is the volume cut out of other blocks' slots (not counting what two
+    slots already share), ``walls`` the volume cut out of other coffers' walls.
     """
     rot = blocks.rotations.as_matrix()
-    radial = radial_directions(blocks, center)
-    present = blocks.present
-    idx = np.flatnonzero(present)
+    idx = np.flatnonzero(blocks.present)
     slot_c = _box_corners(blocks, tolerance)
     hold_c = _box_corners(blocks, tolerance + wall)
     slots = {int(i): _hull(slot_c[i]) for i in idx}
     holds = {int(i): _hull(hold_c[i]) for i in idx}
     r_hold = np.linalg.norm(blocks.dimensions / 2 + tolerance + wall, axis=1)
     tree = cKDTree(blocks.positions[idx])
-    with np.errstate(invalid="ignore"):  # a block at the center has no radial direction
-        faces = auto_opening_faces(blocks, center)
+    blocked = np.zeros((len(blocks), 6))
+    walls = np.zeros((len(blocks), 6))
     for i in idx:
-        normals = {f: sign * rot[i, :, axis] for f, (axis, sign) in _FACES.items()}
-        lim = -np.inf if min_outward is None else min_outward
-        cands = [f for f, n in normals.items() if n @ radial[i] >= lim]
-        near = [int(idx[n]) for n in tree.query_ball_point(
-            blocks.positions[i], 2 * r_hold.max() + insertion_length) if idx[n] != i]  # fmt: skip
-        best = None
-        for f in cands:
+        reach = 2 * r_hold.max() + insertion_length
+        near = [int(idx[n]) for n in tree.query_ball_point(blocks.positions[i], reach)]
+        near = [j for j in near if j != i]
+        shared = {j: (slots[i] ^ slots[j]).volume() for j in near}
+        for f, (axis, sign) in _FACES.items():
             s = slot_c[i]
-            ch = _hull(np.vstack([s, s + insertion_length * normals[f]]))
-            hit_v = sum(
-                max((ch ^ slots[j]).volume() - (slots[i] ^ slots[j]).volume(), 0.0) for j in near
-            )
-            wall_v = sum((ch ^ holds[j]).volume() for j in near)
-            # mm^3, rounded so that the tie-breaks below can act
-            key = (round(hit_v * 1e9), round(wall_v * 1e9), -float(normals[f] @ radial[i]))
-            if best is None or key < best[0]:
-                best = (key, f)
-        if best is not None:
-            faces[i] = best[1]
+            ch = _hull(np.vstack([s, s + insertion_length * sign * rot[i, :, axis]]))
+            blocked[i, f - 1] = sum(max((ch ^ slots[j]).volume() - shared[j], 0.0) for j in near)
+            walls[i, f - 1] = sum((ch ^ holds[j]).volume() for j in near)
+    return blocked, walls
+
+
+def choose_insertion_faces(
+    blocks: BlockArray,
+    *,
+    outward: np.ndarray | None = None,
+    interior: np.ndarray | None = None,
+    min_outward: float = 0.0,
+    allowed_conflict: float = 50e-9,
+    tolerance: float = 0.05e-3,
+    insertion_length: float = 30e-3,
+    wall: float = 3e-3,
+) -> np.ndarray:
+    """Pick each block's opening face (1..6): outward where possible.
+
+    ``outward`` (N, 3) gives the outward direction at each block. By default it is
+    :func:`outward_directions` with ``interior`` (points inside the array, such as the
+    ROI voxels; best for a helmet) or, without it, radial from the origin. A face counts
+    as outward if its normal has a dot product of at least ``min_outward`` with it.
+
+    For each block, the most outward face whose insertion volume cuts at most
+    ``allowed_conflict`` (m^3, default 50 mm^3) out of other blocks' slots is chosen.
+    Small conflicts like that (a channel clipping a neighbor's corner) are handled by the
+    insertion order (:func:`insertion_order`). If no outward face qualifies, the block
+    gets the face with the least conflict volume, outward or not (then the least wall
+    volume). If the result has no valid insertion order, the blocks in the conflict
+    cycles fall back to their least-conflict faces, until an order exists.
+
+    Inward faces keep the inner surface clear only where outward ones are possible; the
+    returned faces can be checked with :func:`outward_directions` and
+    :func:`face_directions`.
+    """
+    if outward is None:
+        outward = outward_directions(blocks, interior)
+    out = np.asarray(outward, float)
+    rot = blocks.rotations.as_matrix()
+    blocked, walls = face_options(blocks, tolerance=tolerance,
+                                  insertion_length=insertion_length, wall=wall)  # fmt: skip
+    # dot product of each face normal with the outward direction, (N, 6)
+    dots = np.zeros((len(blocks), 6))
+    for f, (axis, sign) in _FACES.items():
+        dots[:, f - 1] = sign * np.einsum("ni,ni->n", rot[:, :, axis], out)
+    fallback = np.array([
+        min(range(6), key=lambda k, i=i: (round(blocked[i, k] * 1e9), walls[i, k], -dots[i, k]))
+        for i in range(len(blocks))
+    ])  # fmt: skip
+    faces = fallback.copy()
+    for i in range(len(blocks)):
+        ok = [
+            k for k in range(6) if dots[i, k] >= min_outward and blocked[i, k] <= allowed_conflict
+        ]
+        if ok:
+            faces[i] = max(ok, key=lambda k, i=i: (dots[i, k], -blocked[i, k]))
+    faces = faces + 1
+    # break conflict cycles, if any
+    for _ in range(len(blocks)):
+        d = face_directions(blocks, faces)
+        conf = insertion_conflicts(blocks, d, tolerance=tolerance,
+                                   insertion_length=insertion_length, wall=wall)  # fmt: skip
+        cyc = _cycle_blocks(len(blocks), conf["blocked"])
+        changed = [i for i in cyc if faces[i] != fallback[i] + 1]
+        if not changed:
+            break
+        for i in changed:
+            faces[i] = fallback[i] + 1
     return faces
+
+
+def _cycle_blocks(n: int, blocked: list) -> list[int]:
+    """Blocks that sit on a cycle of the 'must go in before' graph."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    if not blocked:
+        return []
+    i, j = np.array([(a, b) for a, b, *_ in blocked]).T
+    g = coo_matrix((np.ones(len(i)), (i, j)), shape=(n, n))
+    _, lab = connected_components(g, directed=True, connection="strong")
+    sizes = np.bincount(lab)
+    return [int(k) for k in np.flatnonzero(sizes[lab] > 1)]
 
 
 # --------------------------------------------------------------------------- solids

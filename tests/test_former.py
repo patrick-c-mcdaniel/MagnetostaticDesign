@@ -98,17 +98,31 @@ def test_access_holes_remove_bottom_material():
 
 
 def test_thesis_former_is_printable(ref_root):
-    """E: the Chapter 7 design: one watertight piece, every slot empty, conflicts no
-    worse than the hand-chosen faces of the thesis."""
+    """E: the Chapter 7 design: one watertight piece, every slot empty; the automatic
+    faces point outward at least as often as the thesis's hand-picked ones, with less
+    conflict volume."""
+    from magnetostatic_design.former import outward_directions
+    from magnetostatic_design.geometry import ROI
     from magnetostatic_design.io import reference as ref
 
     spec = BlockArray.from_reference(ref.load_block_spec(root=ref_root))
-    hand = insertion_conflicts(spec, face_directions(spec, ref.chapter7_opening_faces()))
-    faces = choose_insertion_faces(spec)
+    roi = ROI.from_reference(ref.load_magnet_roi(root=ref_root), "volume").points
+    out = outward_directions(spec, roi)
+    hand_faces = ref.chapter7_opening_faces()
+    hand = insertion_conflicts(spec, face_directions(spec, hand_faces))
+    faces = choose_insertion_faces(spec, outward=out)
     d = face_directions(spec, faces)
     mine = insertion_conflicts(spec, d)
     assert sum(v for *_, v in mine["blocked"]) <= sum(v for *_, v in hand["blocked"])
     assert insertion_order(len(spec), mine["blocked"]) is not None
+
+    def inward(f):
+        return int(np.sum(np.einsum("ij,ij->i", face_directions(spec, f), out) < 0))
+
+    assert inward(faces) <= inward(hand_faces)
+    # the inward ones are near the opening (x > 80 mm), as in the thesis
+    inw = np.einsum("ij,ij->i", d, out) < 0
+    assert np.all(spec.positions[inw, 0] > 0.08)
     f = build_former(spec, d, bridges=0.04)
     s = f.summary()
     assert s["watertight"] and s["bodies"] == 1
