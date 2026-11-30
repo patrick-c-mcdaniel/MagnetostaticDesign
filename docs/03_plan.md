@@ -125,6 +125,22 @@ Two things beyond the thesis flow made the difference: mutual demagnetization in
 - `examples/shim_array/`: measured field `Bxyz_ROI_200110_v01.mat` as the target, three block options, GA, convert the middle option to an "empty block", and STL export.
 - Validation: *R* homogeneity improvement comparable to `Bxyz_ShimExampleBest_200626.mat`.
 
+**M4 results (2026-11-30).** The GA is a small dedicated one (`discrete.optimize_ga`, MATLAB `ga` defaults: population 150, 5% elites, crossover fraction 0.8, stall limit 100, 2,500 generations), not `differential_evolution`: a generation evaluates the whole population with one matrix product, so a run on the 890-position shim takes 10 to 35 s. It matches exhaustive search on small instances (16 of 16 in the M4 notebook, with and without the mean constraint) and finds the known optimum of a 12-variable toy problem. `discrete.polish` (steepest descent over single-variable changes), `tie_variables` (symmetry) and `grid_shift_fields` (the Chapter 6 trick, exact to 2e-15 for a dipole) round it off.
+
+The shim layout and point-dipole model (`shim.py`) reproduce `Bxyz_ShimExampleBest_200626.mat` to 1e-17 T: only the field was saved, but it is an exact integer design over the Python dipole matrix, recovered by bounded least squares (506 empty, 3 half, 381 full blocks). Over the 11,617-voxel volume ROI (`examples/shim_array/shim_design.py`, 5 GA runs per recipe):
+
+| Design | Range (mT) | Mean (mT) |
+|---|---|---|
+| Measured, no shim | 3.030 | 71.56 |
+| Thesis shim, saved (with 3 half blocks) | 0.800 | 72.96 |
+| Thesis shim as built (half blocks removed) | 0.878 | 72.95 |
+| Python, thesis recipe (3 options) | 0.725 | 72.86 |
+| Python, thesis recipe, half blocks removed (then polished) | 1.106 (0.851) | 72.40 |
+| Python, buildable recipe (2 options, self-demagnetization, population 300) | 0.692 | 72.74 |
+| Same, full solve of the cuboids with material response, \|B\| | 0.703 | 72.74 |
+
+The point-dipole model matches rigid cuboids to 0.09% of the shim field; with μr = 1.05 each 1/8" block keeps 97.1% of its moment (`shim.effective_remanence`), which the buildable recipe includes. The thesis's half-block trick doesn't carry over (mismatches M5). The example also exports a block spec, the blocks' STL and a one-piece shim tray (a former with a pocket at all 890 positions, all insertion faces outward, 3.6 L, bridges 40 mm). Not modeled, as in the thesis: the main magnet's field acting on the shims, and placement and Br tolerances.
+
 ### M5 Coils
 
 **S5.1 Mesh and stream-function basis** (M)

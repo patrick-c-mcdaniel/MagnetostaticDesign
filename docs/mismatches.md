@@ -35,3 +35,12 @@ Each entry gives what was compared, the numbers, the suspected causes, what was 
 - **Numbers**: Python rounded (13 sizes) and buildable: range 0.055 mT at 70.0 mT. Thesis: 0.76 mT continuous, 1.02 mT discrete.
 - **Why Python is about 15x better**: (1) the thesis optimizer ran from `fmincon` to a stopping point well above the optimum the same model allows (at the saved `Mout`, the model surface range is 0.72 mT; Python reaches 0.016 mT with the same model form and constraints (and its own block library) when overlaps are allowed); (2) Python folds mutual demagnetization into the optimization (full-solve offset rounds), which the thesis left out; (3) after rounding, Python re-optimizes block directions at the fixed sizes instead of accepting the rounding loss. Not yet checked: sensitivity to manufacturing tolerances (Br spread, angle and position errors), which may dominate at this level.
 - **Status**: open for review by Patrick; no code change expected.
+
+## M5. Half-block "dummy option" in the shim GA: MATLAB vs Python
+
+- **Compared**: the shim design with three options (empty, half block, full block), then the half blocks replaced by "empty" (`proc_results_200110_v05p3.m`), MATLAB `ga` vs `discrete.optimize_ga` with the same settings.
+- **Numbers**: the saved MATLAB result uses the half block at 3 of 890 positions (0.800 mT; 0.878 mT without them). The thesis (Section 3.5.2) reports 4 of 889 and 0.721 mT for a "3 Block Options" run, and 1.741 mT for a run with only two options. The Python GA reaches a slightly better 3-option range (0.725 mT), but uses the half block at about 220 positions, so removing them gives 1.1 to 1.35 mT (0.85 mT after a polish with two options).
+- **Suspected cause**: MATLAB's integer `ga` uses its own operators (Laplace crossover, power mutation, a penalty for constraints), which evidently push variables toward the bounds; the Python GA picks options uniformly. In the thesis, the dummy option helped the two-option MATLAB run (1.741 mT) a lot.
+- **Resolution in practice**: with the Python GA, the two-option problem works better on its own: 0.692 mT (0.703 mT in a full solve with material response), better than the thesis shim as built. The example's "buildable" recipe does that.
+- **Status**: open, low priority; no code change planned unless Patrick wants MATLAB's operators reproduced.
+
