@@ -51,7 +51,7 @@ Generated outputs (large matrices, results, STLs) go in a git-ignored `outputs/`
 ### 4.1 Core: geometry and targets (`geometry`, `roi`)
 - R1. Define a region of interest (ROI) from a voxel mask (e.g. the brain mask in `matlab/datafiles`), from a primitive (sphere, ellipsoid, cylinder), or from points. Support "surface" and "volume" target sets, as the MATLAB code does.
 - R2. Define magnet-block candidate positions on a surface (helmet/former), with optional mirror symmetry that reduces the number of design variables.
-- R3. Coordinate and angle conventions are explicit, documented, and tested (Phase 1 found the stored angles are a ZYZ Euler rotation with φ offset by −90°).
+- R3. Coordinate and angle conventions are explicit, documented, and tested (the stored angles are an intrinsic z-x-z Euler rotation, `Rz(φ)·Rx(θ)·Rz(ψ)`, as used by the MATLAB COMSOL builder; see `geometry.py`).
 
 ### 4.2 Core: magnetic field computation (`fields`)
 - R4. Field of permanent-magnet cuboid arrays via magpylib's analytic cuboid solution, as the default.
@@ -86,7 +86,7 @@ Generated outputs (large matrices, results, STLs) go in a git-ignored `outputs/`
 
 - V1. Every module has unit tests. Every physics routine has at least one analytic test (dipole, uniformly magnetized sphere with and without χ, cuboid, current loop on axis, ideal gradient).
 - V2. Regression tests against saved MATLAB outputs, with explicit tolerances. Field comparisons use the D9 metric.
-- V3. **Magnet field acceptance test**: the Python full-design field (R6b) of the final example design must match the saved COMSOL field map (`Dat_example_..._vol7m.txt`) over the ROI with relative vector RMSE ≤ 0.6% (D9). Current measurement (see §7): 0.60%, which only just passes. Understanding the remaining gap is a time-boxed task in Phase 3, and anything that can't be resolved goes in `docs/mismatches.md`.
+- V3. **Magnet field acceptance test**: the Python full-design field (R6b) of the final example design must match the saved COMSOL field map (`Dat_example_..._vol7m.txt`) over the ROI with relative vector RMSE ≤ 0.6% (D9). Current measurement: **0.074%** (step S1.3 found that the 0.60% in §7 came from a 90° error in my ψ convention; see `docs/mismatches.md`, M2).
 - V3b. The block library (R5) must reproduce the saved MATLAB correction coefficients `pf_1p05_*` (tolerance to be set once the comparison exists), and the in-optimization model (R6) must reproduce the full single-block field to the D9 metric.
 - V4. Optimizers are validated on outcome metrics (inhomogeneity, mean field, constraint satisfaction), not on matching the MATLAB parameters exactly, since a different optimizer will find a different but comparable optimum.
 - V5. CI (GitHub Actions) runs the fast test suite on Windows and Linux on every PR. Slow "full" tests are marked and run on demand.
@@ -120,6 +120,8 @@ Checks I ran (throwaway scripts, to be turned into proper tests in Phase 4):
 | magpylib, no material response | 71.04 mT | 1.78% |
 | magpylib + material response (1 cell/block, < 1 s) | 69.85 mT | **0.60%** |
 | magpylib + material response (8 cells/block, 61 s) | 69.73 mT | 0.66% |
+| *Update (S1.3), corrected block rotation `Rz(φ)Rx(θ)Rz(ψ)`*: material response, 1 cell/block | 69.93 mT | **0.074%** |
+| *same, 8 cells/block* | 69.84 mT | 0.063% |
 
 So including the material response cuts the error by about 3× and brings the mean field to within 0.04%. Caveats:
 - The remaining ~0.6% (and a larger difference in the range/mean inhomogeneity: 30,200 vs 19,300 ppm) is most likely because COMSOL used *rounded* block sizes (`Mag_ydims_Rounded_N026_*.mat`) while I used the continuous sizes. COMSOL's own mesh error is also unknown. Range/mean is very sensitive to a few voxels at the ROI edge. This is investigated (time-boxed) in plan step S1.3.

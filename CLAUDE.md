@@ -35,5 +35,5 @@ MagnetostaticDesign: target-field design of permanent-magnet arrays, passive shi
 ## Known conventions (from Phases 1 and 2)
 
 - In the MATLAB data, field vectors are interleaved `[Bx1, By1, Bz1, Bx2, ...]`, and 3D grids are column-major (MATLAB/Fortran order). Use `order="F"` when reshaping.
-- Magnet blocks in `MagStruct_*.mat`: local dimensions `(xsz, ysz, zsz)`, magnetized along local +z, orientation = intrinsic ZYZ Euler rotation with angles `(phi_adj - 90°, tht_adj, psi_adj)` in degrees. This reproduces the saved COMSOL field to 0.6% with material response included.
+- Magnet blocks in `MagStruct_*.mat`: local dimensions `(xsz, ysz, zsz)`, magnetized along local +z, rotation `R = Rz(phi) @ Rx(theta) @ Rz(psi)` (scipy `from_euler("ZXZ", [phi_adj, tht_adj, psi_adj], degrees=True)`), as in the MATLAB COMSOL builder and STL writer. Implemented in `magnetostatic_design.geometry.BlockArray`. With material response it reproduces the saved COMSOL field to 0.07%.
 - Units are SI throughout (m, T, A/m, A·m²).

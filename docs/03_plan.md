@@ -38,8 +38,8 @@
 ### M1 Full-design field solve (first vertical slice)
 
 **S1.1 Geometry and conventions** (S)
-- `Grid` / `ROI` (voxel masks, surface vs volume, F-order handling), `BlockSpec` dataclass (position, dims, Euler angles, material Br/χ), conversion to magpylib objects with the ZYZ/φ−90° convention documented.
-- Validation: *R* `BlockSpec.from_matlab(MagStruct)` round-trips; *R* point-dipole field of the design vs COMSOL ≈ 1.6% (pins the angle convention).
+- `Grid` / `ROI` (voxel masks, surface vs volume, F-order handling), `BlockSpec` dataclass (position, dims, Euler angles, material Br/χ), conversion to magpylib objects with the block rotation convention (`Rz(φ)Rx(θ)Rz(ψ)`, magnetized along local +z) documented.
+- Validation: *A* rotation equals the explicit `Rot_eul` matrix in `gen_facver*.m` and the COMSOL `Br` direction; *R* dipole moments match the stored `Mm`.
 
 **S1.2 Full-design solve with material response** (M)
 - `fields.solve_design(spec, cells_per_block=1, ...)` wrapping magpylib-material-response behind our own interface (requirement N6), plus `fields.evaluate(source, points)`.
