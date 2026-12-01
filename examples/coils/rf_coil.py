@@ -28,8 +28,9 @@ Run from the repository root::
     python examples/coils/rf_coil.py
     python examples/coils/rf_coil.py --quick     # coarser mesh
     python examples/coils/rf_coil.py --ideal     # without the CAD helmet surface
+    python examples/coils/rf_coil.py --smooth    # smoothed wires instead of decimated
 
-Outputs go to ``outputs/rf_coil[_quick][_ideal]/``.
+Outputs go to ``outputs/rf_coil[_quick][_ideal][_smooth]/``.
 """
 
 from __future__ import annotations
@@ -48,8 +49,10 @@ from magnetostatic_design.coils import (
     decimate,
     helmet_coil_mesh,
     isocontours,
+    min_wire_spacing,
     project_radially,
     read_biot,
+    smooth_wires,
     wire_field,
     write_windings,
 )
@@ -66,6 +69,8 @@ R_ROI = 0.08
 REG = 6e-6
 N_LEVELS = 16
 MIN_LENGTH = 0.05  # m: shorter contours are dropped
+SMOOTH_WIDTH = 5e-3  # m, standard deviation of the smoothing along the wire (--smooth)
+SMOOTH_STEP = 3e-3  # m, point spacing of the smoothed wires
 RHO_CU = 1.68e-8
 WIRE_AREA = 1e-3 * 2e-3
 #: thesis Section 7.6.1 (y-polarized design, transverse field |B_xy|): mean efficiency
@@ -120,11 +125,19 @@ def design(*, quick: bool = False, surface: str = "cad", root: Path | None = Non
     return {"design": d, "psi": d.solve(REG), "n_unity": n1}
 
 
-def wires(d: StreamFunctionDesign, psi: np.ndarray, n_levels: int = N_LEVELS):
+def wires(d: StreamFunctionDesign, psi: np.ndarray, n_levels: int = N_LEVELS, *,
+          smooth_width: float | None = None):  # fmt: skip
+    """Wire paths longer than ``MIN_LENGTH``, the current per wire and how many were
+    dropped. Decimated to 7 mm steps, or smoothed with ``smooth_width`` (m)."""
     levels = contour_levels(psi, n_levels)
-    paths = [decimate(c) for c in isocontours(d.mesh, psi, levels)]
-    kept = [c for c in paths if c.length >= MIN_LENGTH]
-    return kept, float(levels[1] - levels[0]), len(paths) - len(kept)
+    raw = isocontours(d.mesh, psi, levels)
+    if smooth_width:
+        long = [c for c in raw if c.length >= MIN_LENGTH]
+        kept = smooth_wires(long, d.mesh, width=smooth_width, step=SMOOTH_STEP,
+                            min_spacing=min_wire_spacing(long)[0])  # fmt: skip
+    else:
+        kept = [c for c in (decimate(c) for c in raw) if c.length >= MIN_LENGTH]
+    return kept, float(levels[1] - levels[0]), len(raw) - len(kept)
 
 
 def _homogeneity(b: np.ndarray) -> dict:
@@ -182,14 +195,15 @@ def compare_with_saved(d: StreamFunctionDesign, psi: np.ndarray, n_unity: int, v
 
 
 def run(quick: bool = False, out_dir: Path | None = None, root=None, verbose: bool = True,
-        surface: str = "cad"):  # fmt: skip
+        surface: str = "cad", smooth: bool = False):  # fmt: skip
     name = "rf_coil" + ("_quick" if quick else "") + ("_ideal" if surface == "ideal" else "")
+    name += "_smooth" if smooth else ""
     out_dir = Path(out_dir or ROOT / "outputs" / name)
     out_dir.mkdir(parents=True, exist_ok=True)
     t0 = time.perf_counter()
     res = design(quick=quick, surface=surface, root=root)
     d, psi, n1 = res["design"], res["psi"], res["n_unity"]
-    paths, step, dropped = wires(d, psi)
+    paths, step, dropped = wires(d, psi, smooth_width=SMOOTH_WIDTH if smooth else None)
     volume = ROI.from_reference(ref.load_magnet_roi(root), "volume")
     summ = check(paths, d, n1, volume)
     b_sheet = d.field(psi)[:, 1]
@@ -245,8 +259,9 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--quick", action="store_true", help="coarser mesh (32 vertices around)")
     ap.add_argument("--ideal", action="store_true", help="cylinder and sphere, no CAD surface")
+    ap.add_argument("--smooth", action="store_true", help="smooth the wires")
     args = ap.parse_args()
-    run(args.quick, surface="ideal" if args.ideal else "cad")
+    run(args.quick, surface="ideal" if args.ideal else "cad", smooth=args.smooth)
 
 
 if __name__ == "__main__":

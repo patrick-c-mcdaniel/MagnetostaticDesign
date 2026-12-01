@@ -10,7 +10,16 @@ import numpy as np
 
 from magnetostatic_design.geometry import ROI, BlockArray
 
-__all__ = ["plot_blocks_3d", "plot_comparison", "plot_meshes", "plot_planes", "plot_slices"]
+__all__ = [
+    "flat_coordinates",
+    "plot_blocks_3d",
+    "plot_coil",
+    "plot_coil_flat",
+    "plot_comparison",
+    "plot_meshes",
+    "plot_planes",
+    "plot_slices",
+]
 
 _AXES = {"x": 0, "y": 1, "z": 2}
 
@@ -301,4 +310,109 @@ def plot_coil(
                "yaxis_title": f"y ({units})", "zaxis_title": f"z ({units})"},
         margin={"l": 0, "r": 0, "t": 30 if title else 0, "b": 0},
     )  # fmt: skip
+    return fig
+
+
+def flat_coordinates(points: np.ndarray, mesh=None) -> np.ndarray:
+    """2D map of points on a helmet-shaped coil around the origin.
+
+    Polar coordinates around the -x axis: the crown at the center, the opening toward
+    the neck at the rim, ``φ = atan2(y, z)`` (+z up the plot, +y to the right). The
+    radius is the angle θ from -x (degrees; the map of the MATLAB helmet tools), or,
+    with ``mesh``, the distance from the crown along the surface (mm, through the mesh
+    edges, as a function of θ), which keeps the cylinder and the flat annulus of Gx at
+    their true widths.
+    """
+    x, y, z = np.asarray(points, float).reshape(-1, 3).T
+    phi = np.arctan2(y, z)
+    theta = np.arctan2(np.hypot(y, z), -x)
+    r = np.degrees(theta) if mesh is None else _arc_from_crown(mesh)(theta)
+    return np.column_stack([r * np.sin(phi), r * np.cos(phi)])
+
+
+def _arc_from_crown(mesh):
+    """θ -> distance (mm) from the crown along the mesh edges (monotone in θ)."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import dijkstra
+
+    v = np.asarray(mesh.vertices, float)
+    f = np.asarray(mesh.faces)
+    e = np.vstack([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+    w = np.linalg.norm(v[e[:, 0]] - v[e[:, 1]], axis=1)
+    g = coo_matrix((w, (e[:, 0], e[:, 1])), shape=(len(v), len(v))).tocsr()
+    th = np.arctan2(np.hypot(v[:, 1], v[:, 2]), -v[:, 0])
+    rho = dijkstra(g, directed=False, indices=int(np.argmin(th)))
+    ok = np.isfinite(rho)
+    th, rho = th[ok], rho[ok]
+    # a smooth monotone fit: the median distance in bins of θ (the raw per-vertex
+    # values scatter with the zig-zag of the edge paths, which would show as wiggles)
+    edges = np.linspace(th.min(), th.max(), 61)
+    k = np.clip(np.digitize(th, edges) - 1, 0, 59)
+    t_b, r_b = [th.min()], [0.0]
+    for b in range(60):
+        if np.any(k == b):
+            t_b.append(float(np.median(th[k == b])))
+            r_b.append(float(np.median(rho[k == b])))
+    t_b, r_b = np.array(t_b), np.maximum.accumulate(np.array(r_b))
+    slope = (r_b[-1] - r_b[-2]) / max(t_b[-1] - t_b[-2], 1e-12)
+    t_b, r_b = np.append(t_b, np.pi), np.append(r_b, r_b[-1] + slope * (np.pi - t_b[-1]))
+    return lambda t: np.interp(t, t_b, r_b) * 1e3
+
+
+def plot_coil_flat(
+    mesh,
+    psi: np.ndarray | None = None,
+    contours=None,
+    *,
+    face_values: np.ndarray | None = None,
+    ax=None,
+    title: str | None = None,
+    label: str = "ψ (A)",
+    cmap: str = "RdBu_r",
+    norm=None,
+    wire_color: str = "k",
+    linewidth: float = 0.6,
+    colorbar: bool = True,
+):
+    """A coil on the flat map of :func:`flat_coordinates` (matplotlib), radius in mm
+    along the surface from the crown.
+
+    ``psi`` colors by vertex values (e.g. the stream function), ``face_values`` by one
+    value per triangle (e.g. ``coils.winding_spacing``); ``contours`` are drawn as
+    lines. Returns the ``Figure``.
+    """
+    import matplotlib.tri as mtri
+
+    if ax is None:
+        fig, ax = plt.subplots(figsize=(6, 5.4), layout="constrained")
+    else:
+        fig = ax.figure
+    arc = _arc_from_crown(mesh)
+
+    def flat(p):
+        x, y, z = np.asarray(p, float).reshape(-1, 3).T
+        phi = np.arctan2(y, z)
+        r = arc(np.arctan2(np.hypot(y, z), -x))
+        return np.column_stack([r * np.sin(phi), r * np.cos(phi)])
+
+    uv = flat(mesh.vertices)
+    tri = mtri.Triangulation(uv[:, 0], uv[:, 1], np.asarray(mesh.faces))
+    im = None
+    if face_values is not None:
+        im = ax.tripcolor(tri, facecolors=np.asarray(face_values), cmap=cmap, norm=norm)
+    elif psi is not None:
+        if norm is None:
+            m = np.abs(psi).max()
+            norm = plt.Normalize(-m, m) if cmap == "RdBu_r" else None
+        im = ax.tripcolor(tri, np.asarray(psi), shading="gouraud", cmap=cmap, norm=norm)
+    else:
+        ax.triplot(tri, color="#cccccc", lw=0.3)
+    for c in contours or []:
+        p = np.vstack([c.points, c.points[:1]]) if c.closed else c.points
+        q = flat(p)
+        ax.plot(q[:, 0], q[:, 1], color=wire_color, lw=linewidth)
+    if im is not None and colorbar:
+        fig.colorbar(im, ax=ax, label=label, shrink=0.8)
+    ax.set_aspect("equal")
+    ax.set(xlabel="toward +y (mm along the surface)", ylabel="toward +z (mm)", title=title)
     return fig

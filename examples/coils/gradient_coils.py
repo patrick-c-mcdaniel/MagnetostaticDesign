@@ -18,12 +18,26 @@ One parameterized pipeline for the three MATLAB copies (``genMesh_G*``, ``OptSet
 Each coil is compared with the saved MATLAB stream function, contours and wires
 (``optresults/G*_coil_red_*``, ``cont_G*_all_*``, ``BSfiles/*.biot``).
 
+Options beyond the MATLAB pipeline:
+
+* ``--min-spacing MM``: a hard cap on the current density so that neighbouring wires
+  are at least that far apart, also in space across the fold at the opening of Gx
+  (``StreamFunctionDesign.solve_min_spacing``), with the contour levels shifted so that
+  wires of one level stay apart near saddles of ψ (``best_level_offset``);
+* ``--smooth``: smooth the wire paths along their length and keep them on the surface
+  (``coils.smooth_wires``) instead of decimating them, never closer than the spacing;
+* ``--compare-spacing``: unconstrained vs 3 mm vs 1.5 mm minimum spacing for each axis,
+  with the field of the smoothed wires checked against the unsmoothed contours.
+
 Run from the repository root::
 
     python examples/coils/gradient_coils.py            # x, y and z
     python examples/coils/gradient_coils.py --axes x --quick
+    python examples/coils/gradient_coils.py --min-spacing 3 --smooth
+    python examples/coils/gradient_coils.py --compare-spacing
 
-Outputs go to ``outputs/gradient_coils[_quick]/``.
+Outputs go to ``outputs/gradient_coils[_quick]/`` (``outputs/gradient_spacing/`` for
+``--compare-spacing``).
 """
 
 from __future__ import annotations
@@ -39,11 +53,14 @@ from scipy import ndimage
 
 from magnetostatic_design.coils import (
     StreamFunctionDesign,
+    best_level_offset,
     contour_levels,
     decimate,
     helmet_coil_mesh,
     isocontours,
+    min_wire_spacing,
     read_biot,
+    smooth_wires,
     wire_field,
     write_windings,
 )
@@ -55,6 +72,13 @@ GRAD_DIR = "ExampleScripts/HeadOptimizedGradient"
 GRADIENT = 0.5e-3  # T/m: target B_z = 0.5 mT/m * coordinate (``0.005 * 0.1``)
 REG = 1e-6
 N_LEVELS = 30
+#: minimum wire spacings compared (m; None: unconstrained)
+SPACINGS = (None, 3e-3, 1.5e-3)
+#: the contours are spaced this much more than asked for, which leaves smoothing some room
+#: where the wires are closest (``smooth_wires`` never takes them below the spacing)
+SMOOTHING_ALLOWANCE = 0.1e-3  # m
+SMOOTH_WIDTH = 5e-3  # m, standard deviation of the smoothing along the wire
+SMOOTH_STEP = 3e-3  # m, point spacing of the smoothed wires
 RHO_CU = 1.68e-8
 WIRE_AREA = 1e-3 * 2e-3  # the MATLAB wire: 1 mm x 2 mm
 AWG18_OHM_PER_M = 0.02095  # the wire the thesis coils were wound with
@@ -97,17 +121,50 @@ def design(axis: str, *, quick: bool = False, root: Path | None = None) -> dict:
     return {"design": d, "psi": psi, "axis": axis}
 
 
-def wires(d: StreamFunctionDesign, psi: np.ndarray, n_levels: int = N_LEVELS):
-    levels = contour_levels(psi, n_levels)
-    paths = [decimate(c) for c in isocontours(d.mesh, psi, levels)]
+def wires(d: StreamFunctionDesign, psi: np.ndarray, n_levels: int = N_LEVELS, *,
+          offset: float = 0.0, smooth_width: float | None = None,
+          min_spacing: float | None = None):  # fmt: skip
+    """Wire paths and the current per wire (the level step).
+
+    Decimated to 7 mm steps as in MATLAB, or smoothed with ``smooth_width`` (m) without
+    bringing them closer than ``min_spacing`` (default: the contours' own spacing)."""
+    levels = contour_levels(psi, n_levels, offset=offset)
+    raw = isocontours(d.mesh, psi, levels)
+    if smooth_width:
+        spacing = min_spacing or min_wire_spacing(raw)[0]
+        paths = smooth_wires(raw, d.mesh, width=smooth_width, step=SMOOTH_STEP,
+                             min_spacing=spacing)  # fmt: skip
+    else:
+        paths = [decimate(c) for c in raw]
     return paths, float(levels[1] - levels[0])
 
 
-def check(axis: str, paths, step: float, volume: ROI) -> dict:
-    """Field of the wires (current ``step`` each) over the ROI volume."""
+def spaced_solve(d: StreamFunctionDesign, min_spacing: float | None,
+                 n_levels: int = N_LEVELS) -> tuple[np.ndarray, float, dict]:  # fmt: skip
+    """ψ with wires at least ``min_spacing`` (m) apart (None: unconstrained), the level
+    offset that keeps same-level wires apart, and an info dict.
+
+    The contours are spaced ``min_spacing + SMOOTHING_ALLOWANCE`` apart, so that the
+    smoothed wires still are ``min_spacing`` apart."""
+    t0 = time.perf_counter()
+    if min_spacing:
+        psi, info = d.solve_min_spacing(REG, min_spacing + SMOOTHING_ALLOWANCE, n_levels)
+    else:
+        psi, info = d.solve(REG), {}
+    info["solve_seconds"] = time.perf_counter() - t0
+    offset, spacing = best_level_offset(d.mesh, psi, n_levels)
+    info["contour_spacing_m"] = spacing
+    return psi, offset, info
+
+
+def check(axis: str, paths, step: float, volume: ROI, bz: np.ndarray | None = None) -> dict:
+    """Field of the wires (current ``step`` each) over the ROI volume.
+
+    ``bz``: the wires' B_z at ``volume.points`` if already computed."""
     idx = "xyz".index(axis)
     pts = volume.points
-    bz = wire_field(paths, step, pts)[:, 2]
+    if bz is None:
+        bz = wire_field(paths, step, pts)[:, 2]
     coord = pts[:, idx]
     g_fit = float(np.dot(coord, bz) / np.dot(coord, coord))
     dev = bz - g_fit * coord
@@ -187,10 +244,13 @@ def compare_with_saved(axis: str, d: StreamFunctionDesign, psi: np.ndarray, path
 
 
 def run(axes: str = "xyz", quick: bool = False, out_dir: Path | None = None, root=None,
-        verbose: bool = True) -> dict:  # fmt: skip
-    out_dir = Path(
-        out_dir or ROOT / "outputs" / ("gradient_coils_quick" if quick else "gradient_coils")
-    )
+        verbose: bool = True, min_spacing: float | None = None,
+        smooth: bool = False) -> dict:  # fmt: skip
+    """The pipeline for each axis; ``min_spacing`` (m) and ``smooth`` as the CLI."""
+    name = "gradient_coils" + ("_quick" if quick else "")
+    name += f"_{min_spacing * 1e3:g}mm" if min_spacing else ""
+    name += "_smooth" if smooth else ""
+    out_dir = Path(out_dir or ROOT / "outputs" / name)
     out_dir.mkdir(parents=True, exist_ok=True)
     r = ref.load_magnet_roi(root)
     volume = ROI.from_reference(r, "volume")
@@ -199,8 +259,15 @@ def run(axes: str = "xyz", quick: bool = False, out_dir: Path | None = None, roo
         t0 = time.perf_counter()
         res = design(axis, quick=quick, root=root)
         d, psi = res["design"], res["psi"]
-        paths, step = wires(d, psi)
+        offset, info = 0.0, {}
+        if min_spacing:
+            psi, offset, info = spaced_solve(d, min_spacing)
+        paths, step = wires(d, psi, offset=offset, min_spacing=min_spacing,
+                            smooth_width=SMOOTH_WIDTH if smooth else None)  # fmt: skip
         summ = check(axis, paths, step, volume)
+        summ["min_wire_spacing_mm"] = min_wire_spacing(paths)[0] * 1e3
+        summ["level_offset"] = offset
+        summ["spacing_solve"] = info
         summ["target_fit_rel_error"] = float(
             np.linalg.norm(d.field(psi)[:, 2] - d.target) / np.linalg.norm(d.target)
         )
@@ -225,7 +292,8 @@ def run(axes: str = "xyz", quick: bool = False, out_dir: Path | None = None, roo
                 f"G{axis}: {summ['wires']} wires, "
                 f"{summ['efficiency_mT_per_m_per_A']:.3f} mT/m/A, "
                 f"{summ['wire_length_m']:.1f} m, {summ['resistance_ohm']:.3f} ohm, "
-                f"linearity error max {summ['max_linearity_error_pct']:.1f}% "
+                f"linearity error max {summ['max_linearity_error_pct']:.1f}%, "
+                f"wires at least {summ['min_wire_spacing_mm']:.2f} mm apart "
                 f"({summ['seconds']:.0f} s)"
             )
             t = summ["thesis"]
@@ -248,12 +316,95 @@ def run(axes: str = "xyz", quick: bool = False, out_dir: Path | None = None, roo
     return results
 
 
+def spacing_label(min_spacing: float | None) -> str:
+    return f"{min_spacing * 1e3:g} mm" if min_spacing else "unconstrained"
+
+
+def compare_spacing(axes: str = "xyz", spacings=SPACINGS, smooth_width: float = SMOOTH_WIDTH,
+                    out_dir: Path | None = None, root=None, verbose: bool = True,
+                    quick: bool = False) -> tuple[dict, dict]:  # fmt: skip
+    """Each axis designed with each minimum wire spacing (None: unconstrained).
+
+    For each design: the target fit, the spacing of the contours and of the smoothed
+    wires, and the field check (:func:`check`) of both, with the largest and RMS change
+    of B_z over the ROI volume caused by smoothing (percent of the largest |B_z|).
+    Returns ``(summary, designs)``: the summary (also written to ``results.json``)
+    and, per axis and label, the design, ψ, contours, smoothed wires, current per wire and
+    the B_z of both over the ROI volume.
+    """
+    out_dir = Path(out_dir or ROOT / "outputs" / ("gradient_spacing" + ("_quick" if quick else "")))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    volume = ROI.from_reference(ref.load_magnet_roi(root), "volume")
+    summary, designs = {}, {}
+    for axis in axes:
+        d = design(axis, quick=quick, root=root)["design"]
+        summary[axis], designs[axis] = {}, {}
+        for dmin in spacings:
+            label = spacing_label(dmin)
+            psi, offset, info = spaced_solve(d, dmin)
+            levels = contour_levels(psi, N_LEVELS, offset=offset)
+            step = float(levels[1] - levels[0])
+            raw = isocontours(d.mesh, psi, levels)
+            spacing = dmin or min_wire_spacing(raw)[0]
+            smoothed = smooth_wires(raw, d.mesh, width=smooth_width, step=SMOOTH_STEP,
+                                    min_spacing=spacing)  # fmt: skip
+            b_raw = wire_field(raw, step, volume.points)[:, 2]
+            b_smooth = wire_field(smoothed, step, volume.points)[:, 2]
+            scale = np.abs(b_raw).max() / 100
+            row = {
+                "min_spacing_mm": dmin * 1e3 if dmin else None,
+                "target_fit_rel_error": float(
+                    np.linalg.norm(d.field(psi)[:, 2] - d.target) / np.linalg.norm(d.target)
+                ),
+                "power_W": d.power(psi),
+                "level_offset": offset,
+                "solve_seconds": info.pop("solve_seconds"),
+                "contour_spacing_mm": min_wire_spacing(raw)[0] * 1e3,
+                "smoothed_spacing_mm": min_wire_spacing(smoothed)[0] * 1e3,
+                "contours": check(axis, raw, step, volume, b_raw),
+                "smoothed": check(axis, smoothed, step, volume, b_smooth),
+                "smoothing_max_dbz_pct": float(np.abs(b_smooth - b_raw).max() / scale),
+                "smoothing_rms_dbz_pct": float(np.sqrt(np.mean((b_smooth - b_raw) ** 2)) / scale),
+                "spacing_solve": info,
+            }
+            summary[axis][label] = row
+            designs[axis][label] = {"design": d, "psi": psi, "contours": raw,
+                                    "smoothed": smoothed, "step": step, "bz_contours": b_raw,
+                                    "bz_smoothed": b_smooth}  # fmt: skip
+            tag = label.replace(" ", "")
+            np.save(out_dir / f"G{axis}_{tag}_psi.npy", psi)
+            write_windings(d.mesh, smoothed, out_dir, f"G{axis}_{tag}")
+            if verbose:
+                c, sm = row["contours"], row["smoothed"]
+                print(
+                    f"G{axis} {label}: fit {row['target_fit_rel_error']:.4f}, "
+                    f"{c['wires']} wires, {sm['efficiency_mT_per_m_per_A']:.3f} mT/m/A, "
+                    f"{sm['wire_length_m']:.1f} m, linearity max "
+                    f"{sm['max_linearity_error_pct']:.1f}%, spacing "
+                    f"{row['contour_spacing_mm']:.2f} mm "
+                    f"(smoothed {row['smoothed_spacing_mm']:.2f} mm), smoothing changes "
+                    f"B_z by at most {row['smoothing_max_dbz_pct']:.3f}%"
+                )
+        d.mesh.save(out_dir / f"G{axis}_mesh.obj")
+    (out_dir / "results.json").write_text(json.dumps(summary, indent=1))
+    return summary, designs
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--axes", default="xyz")
     ap.add_argument("--quick", action="store_true", help="coarser meshes (32 vertices around)")
+    ap.add_argument("--min-spacing", type=float, default=None, metavar="MM",
+                    help="minimum spacing between wires (mm)")  # fmt: skip
+    ap.add_argument("--smooth", action="store_true", help="smooth the wires")
+    ap.add_argument("--compare-spacing", action="store_true",
+                    help="unconstrained vs 3 mm vs 1.5 mm minimum spacing")  # fmt: skip
     args = ap.parse_args()
-    run(args.axes, args.quick)
+    if args.compare_spacing:
+        compare_spacing(args.axes, quick=args.quick)
+        return
+    spacing = args.min_spacing * 1e-3 if args.min_spacing else None
+    run(args.axes, args.quick, min_spacing=spacing, smooth=args.smooth)
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@
 | M2 In-optimization multipole model | real SH, multipole field matrices, rotations, block library (replaces `BlockMultipoleComp`) | S2.1–S2.4 |
 | M3 Continuous B0 design (Ch. 7) | parametrization, optimizer, rounding/post-processing, the helmet example | S3.1–S3.4 |
 | M4 Discrete designs | GA framework, shim array example | S4.1–S4.2 |
-| M5 Coils | stream-function BEM, Tikhonov, contours, winding STLs, gradient + RF examples | S5.1–S5.6 |
+| M5 Coils | stream-function BEM, Tikhonov, contours, winding STLs, gradient + RF examples, minimum wire spacing and smoothing | S5.1–S5.7 |
 | M6 Release | docs, quick start, v0.1.0 | S6.1 |
 
 ## 3. Steps
@@ -167,6 +167,10 @@ The point-dipole model matches rigid cuboids to 0.09% of the shim field; with μ
 - Imported helmet mesh + analytic mesh merge, generalized Tikhonov, and contours/STL.
 - Validation: *R* vs `coil_red_RFLR_Example_200626.mat` and the saved RF STLs.
 
+**S5.7 Minimum wire spacing and smoothed wires** (M; added after the M5 review)
+- A hard minimum spacing between neighbouring wires in the solve (a cap on |J| per face), across folds of the surface too, and kept between wires of the same level near saddles; smoothing of the jagged contours, kept on the surface and never closer than the spacing.
+- Validation: *A* the cap holds on small problems, fold factors on a right angle, smoothing keeps a circle's radius and a loop's field; *C* the spacing measured on the wires in 3D, and the field of smoothed vs unsmoothed wires over the ROI volume.
+
 **M5 results (2026-12-01).** The coil code is in `magnetostatic_design.coils` (`mesh`, `stream`, `contours`, `windings`); there is no inductance matrix yet (optional in S5.2). Validation, all in `tests/test_coils.py` (24 tests, 6 slow):
 
 - *R* `helmet_coil_mesh` reproduces the saved Gx, Gy and Gz meshes vertex for vertex, with the same faces. The RF mesh, moved onto the CAD helmet with `project_radially` (as `genMesh_import_RF`), reproduces `mesh_interp_200119_v01.obj` (3,233 vertices, same faces, within the OBJ's 6 decimals).
@@ -195,6 +199,22 @@ RF coil (`examples/coils/rf_coil.py`, about 1 to 2 minutes): on the CAD helmet, 
 | Thesis Section 7.6.1 | 49.4 | 14.9% | 17% |
 
 The efficiency difference comes from the wire set (MATLAB's levels and hand-picked contours), not the stream function. The thesis's null-region figure must have been computed differently (mismatches M7). `--ideal` designs on the plain cylinder and hemisphere instead.
+
+**S5.7 results (2026-12-01).** `StreamFunctionDesign.solve_min_spacing` caps |J| at `step / d_min` per face (a second-order-cone constraint, solved by ADMM with a cached Cholesky factor, `capped_least_squares`; two warm-started passes because the step depends on ψ), tightened by sin(α/2) near folds (`fold_factors`, the 90° Gx cylinder/annulus edge); `best_level_offset` shifts all levels by a fraction of a step to keep same-level wires apart near saddles; `smooth_wires` filters each wire along its length (Gaussian, 5 mm, as 2G − G²), limits each point's shift to half its room above `d_min`, resamples adaptively and projects onto the mesh. Spacing is measured on the wires in 3D (`min_wire_spacing`). Tests: `tests/test_spacing.py` (12). `gradient_coils.py --compare-spacing` (about 10 minutes), one layer, smoothed wires:
+
+| Coil | Spacing limit | Min spacing, contours / smoothed (mm) | Fit error | Efficiency (mT/m/A) | Max / rms linearity error | Wire length (m) |
+|---|---|---|---|---|---|---|
+| Gx | none | 0.48 / 0.47 | 0.135 | 0.292 | 12.1% / 2.4% | 41.0 |
+| Gx | 3 mm | 3.15 / 3.11 | 0.141 | 0.285 | 12.4% / 2.4% | 39.0 |
+| Gx | 1.5 mm | 1.61 / 1.56 | 0.137 | 0.287 | 11.8% / 2.3% | 40.0 |
+| Gy | none | 1.45 / 1.45 | 0.080 | 0.474 | 5.0% / 1.3% | 42.2 |
+| Gy | 3 mm | 3.13 / 3.10 | 0.080 | 0.472 | 5.5% / 1.4% | 42.2 |
+| Gy | 1.5 mm | 1.62 / 1.58 | 0.080 | 0.474 | 5.5% / 1.4% | 42.3 |
+| Gz | none | 0.98 / 0.97 | 0.062 | 0.533 | 4.0% / 1.0% | 47.1 |
+| Gz | 3 mm | 3.08 / 3.05 | 0.065 | 0.514 | 3.8% / 1.0% | 45.6 |
+| Gz | 1.5 mm | 1.61 / 1.57 | 0.063 | 0.534 | 4.0% / 1.0% | 47.0 |
+
+The contours are asked for 0.1 mm more than the limit, which leaves smoothing room where the wires are closest. Smoothing changes B_z over the ROI volume by at most 0.05% of the largest |B_z| (0.01% rms) and the efficiency by under 0.1%. The RF wires (`rf_coil.py --smooth`) keep their homogeneity to 0.02 percentage points.
 
 Not ported: the inductance matrix, and the manual RF contour editing in `proc_RF_*` (smoothing in a spherical frame, 14 of 22 contours picked by hand, mirroring, bending the contours under the nose onto a nose STL).
 
