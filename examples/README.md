@@ -16,8 +16,13 @@ jupyter lab
 | [`magnet_array/helmet_design.py`](magnet_array/helmet_design.py) | Design the helmet magnet from scratch: optimize, remove overlaps, round to 13 sizes, full solve, block spec and STL. `--quick` runs in about 11 minutes, the full run in about 1.5 hours |
 | [`shim_array/01_helmet_shim.ipynb`](shim_array/01_helmet_shim.ipynb) | Passive shim array for the measured field of the helmet magnet: layout, point-dipole model checked against the saved thesis shim, genetic algorithm, full solve, block spec, STL and a 3D-printable shim tray |
 | [`shim_array/shim_design.py`](shim_array/shim_design.py) | The shim design from the command line: both recipes with 5 GA runs each (about 4 minutes), or `--quick` with 1 |
+| [`coils/01_gradient_coils.ipynb`](coils/01_gradient_coils.ipynb) | Gradient coils Gx, Gy, Gz by the stream-function method: coil surface, targets, solve (checked against the saved MATLAB result), regularization trade-off, wires, field and linearity, winding STLs, comparison with the thesis |
+| [`coils/gradient_coils.py`](coils/gradient_coils.py) | All three gradient coils from the command line (about 2 minutes; `--quick` for coarser meshes) |
+| [`coils/02_rf_coil.ipynb`](coils/02_rf_coil.ipynb) | The helmet RF coil: surface with the face opening, uniform and null target regions, solve, wires, B1 homogeneity vs the thesis, winding STLs |
+| [`coils/rf_coil.py`](coils/rf_coil.py) | The RF coil from the command line (about 70 s; `--quick` about 15 s) |
 | [`milestones/M2_multipole_model.ipynb`](milestones/M2_multipole_model.ipynb) | Milestone M2 summary: the in-optimization multipole model |
 | [`milestones/M3_continuous_design.ipynb`](milestones/M3_continuous_design.ipynb) | Milestone M3 summary: test results and a walk through the helmet design pipeline |
 | [`milestones/M4_discrete_design.ipynb`](milestones/M4_discrete_design.ipynb) | Milestone M4 summary: test results, the discrete framework on small problems, and the shim array |
+| [`milestones/M5_coils.ipynb`](milestones/M5_coils.ipynb) | Milestone M5 summary: test results, the stream-function method on a flat annulus with known answers, and the gradient and RF results |
 
 Generated files go to `outputs/` (git-ignored).

@@ -125,7 +125,7 @@ Two things beyond the thesis flow made the difference: mutual demagnetization in
 - `examples/shim_array/`: measured field `Bxyz_ROI_200110_v01.mat` as the target, three block options, GA, convert the middle option to an "empty block", and STL export.
 - Validation: *R* homogeneity improvement comparable to `Bxyz_ShimExampleBest_200626.mat`.
 
-**M4 results (2026-11-30).** The GA is a small dedicated one (`discrete.optimize_ga`, MATLAB `ga` defaults: population 150, 5% elites, crossover fraction 0.8, stall limit 100, 2,500 generations), not `differential_evolution`: a generation evaluates the whole population with one matrix product, so a run on the 890-position shim takes 10 to 35 s. It matches exhaustive search on small instances (16 of 16 in the M4 notebook, with and without the mean constraint) and finds the known optimum of a 12-variable toy problem. `discrete.polish` (steepest descent over single-variable changes), `tie_variables` (symmetry) and `grid_shift_fields` (the Chapter 6 trick, exact to 2e-15 for a dipole) round it off.
+**M4 results (2026-11-30).** The GA is a small dedicated one (`discrete.optimize_ga`, MATLAB `ga` defaults: population 150, 5% elites, crossover fraction 0.8, stall limit 100, 2,500 generations), not `differential_evolution`: a generation evaluates the whole population with one matrix product, so a run on the 890-position shim takes about 10 to 35 s on the development container and 30 s to about 3 minutes on Patrick's PC (32 to 187 s measured), depending on when the stall limit stops it. It matches exhaustive search on small instances (16 of 16 in the M4 notebook, with and without the mean constraint) and finds the known optimum of a 12-variable toy problem. `discrete.polish` (steepest descent over single-variable changes), `tie_variables` (symmetry) and `grid_shift_fields` (the Chapter 6 trick, exact to 2e-15 for a dipole) round it off.
 
 The shim layout and point-dipole model (`shim.py`) reproduce `Bxyz_ShimExampleBest_200626.mat` to 1e-17 T: only the field was saved, but it is an exact integer design over the Python dipole matrix, recovered by bounded least squares (506 empty, 3 half, 381 full blocks). Over the 11,617-voxel volume ROI (`examples/shim_array/shim_design.py`, 5 GA runs per recipe):
 
@@ -166,6 +166,28 @@ The point-dipole model matches rigid cuboids to 0.09% of the shim field; with μ
 **S5.6 RF coil example** (M)
 - Imported helmet mesh + analytic mesh merge, generalized Tikhonov, and contours/STL.
 - Validation: *R* vs `coil_red_RFLR_Example_200626.mat` and the saved RF STLs.
+
+**M5 results (2026-12-01).** The coil code is in `magnetostatic_design.coils` (`mesh`, `stream`, `contours`, `windings`); there is no inductance matrix yet (optional in S5.2). Validation, all in `tests/test_coils.py` (15 tests, 2 slow):
+
+- *R* `helmet_coil_mesh` reproduces the saved Gx mesh (3,817 vertices) vertex for vertex, with the same faces and one 64-vertex boundary loop.
+- *R* The Gx solve reproduces `Gx_coil_red_Example_200626.mat`: correlation 0.999999995, relative RMS difference 1.1e-4, same target fit error (0.1346). The key was the toolbox's orientation rule: every triangle faces away from the coil center, face by face (`CoilMesh.facing_away_from`); the saved mesh is inconsistently wound.
+- *R* Gx wires: 64 closed contours, 41.40 m vs 41.67 m in `cont_Gx_all_Example_200626.mat` (87 pieces there).
+- *A* Flat annulus: sheet field vs the closed form to 2.4e-4, resistance to 0.02%, contours are circles, winding solids watertight with the exact volume. *C* 20 wires vs the sheet: 2e-4 with centered levels, 4.8% with MATLAB's levels (they leave out the outer half steps).
+- *A* All 64 + 64 + 96 gradient windings and 20 RF windings are watertight, and `write_windings` runs on a real mesh without the optional `rtree` package. There are no saved coil STLs in the repository to compare with (mismatches M8).
+
+Gradient coils (`examples/coils/gradient_coils.py`, about 2 minutes for all three), two layers as built, vs thesis Section 7.5:
+
+| Coil | Efficiency (mT/m/A) | Thesis | Wire length (m) | Thesis | Max / rms linearity error |
+|---|---|---|---|---|---|
+| Gx | 0.584 | 0.488 | 82.8 | 84.7 | 11.6% / 2.3% |
+| Gy | 0.947 | 0.946 | 84.5 | 84.6 | 5.0% / 1.3% |
+| Gz | 1.075 | 1.081 | 94.5 | 91.1 | 3.9% / 1.0% |
+
+Gx is about 20% more efficient than the thesis value although its stream function matches MATLAB (mismatches M6). The two-layer AWG18 resistance estimate for Gx, 1.73 Ω, is close to the measured 1.69 Ω.
+
+RF coil (`examples/coils/rf_coil.py`, about 70 s): hemisphere-capped cylinder (radius 102.5 mm) with the face opening cut out, B_y = 1 in the head region and 0 toward the neck, standard Tikhonov with λ = 6e-6 (the MATLAB setup uses standard, not generalized, Tikhonov). 20 wires, 9.6 m. Uniform-ROI |B_xy|: mean 38.5 µT/A with 13.4% std (thesis 49.4 µT/A, 14.9%); null ROI 40% of the uniform mean for |B_xy|, 20% for |B_y| alone (thesis 17%). The CAD helmet surface the thesis mesh was projected onto, and the saved RF results, are not in the repository (mismatches M7).
+
+Not ported: the inductance matrix, and the manual RF contour editing in `proc_RF_*` (smoothing in a spherical frame, 14 of 22 contours picked by hand, mirroring, bending the contours under the nose onto a nose STL).
 
 ### M6 Release
 

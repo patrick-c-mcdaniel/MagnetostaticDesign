@@ -44,3 +44,24 @@ Each entry gives what was compared, the numbers, the suspected causes, what was 
 - **Resolution in practice**: with the Python GA, the two-option problem works better on its own: 0.692 mT (0.703 mT in a full solve with material response), better than the thesis shim as built. The example's "buildable" recipe does that.
 - **Status**: open, low priority; no code change planned unless Patrick wants MATLAB's operators reproduced.
 
+## M6. Gx gradient efficiency: Python vs thesis
+
+- **Compared**: isocenter efficiency of the Gx wires (Biot-Savart, 1 A per wire, finite difference over ±5 mm), two layers, vs thesis Section 7.5.
+- **Numbers**: Python 0.584 mT/m/A vs thesis 0.488 (+20%). Gy: 0.947 vs 0.946; Gz: 1.075 vs 1.081. Wire lengths agree to within 2% for Gx and Gy (82.8 vs 84.7 m, 84.5 vs 84.6 m), 4% for Gz.
+- **What matches**: the Gx stream function reproduces the saved MATLAB result (relative RMS difference 1.1e-4) and the saved Gx contours have nearly the same total length (41.67 vs 41.40 m per layer). So the difference is downstream of the solve.
+- **Possible causes, not checked**: the thesis value may be for a different Gx variant (Fig. 7-22 compares Gx with and without the annulus), for the hand-edited contour set as wound, or measured at a different point than the isocenter. The saved `.biot` files and the Bfield-of-wires scripts would settle it.
+- **Status**: open for review by Patrick.
+
+## M7. RF coil: missing CAD surface and saved results
+
+- **Missing**: `mesh_import/Helmet_v6p1_RFsurfonly_200119_v02_meter_bin.stl` (the CAD helmet surface the RF mesh was projected onto), `STL_import/Helmet_v6p1_nose_v01_200120_meter_bin.stl`, and `optresults/coil_red_RFLR_Example_200626.mat`. The S5.6 *R* validation planned against the saved RF result is not possible.
+- **What Python does instead**: designs on the ideal surface (cylinder and hemisphere of radius 102.5 mm, the face opening cut as in `genMesh_import_RF_200119_v01.m`). In that script the cylinder mask is `x >= 0.2`, which is empty, so effectively all kept vertices go through the spherical projection; the cut condition is the same either way.
+- **Numbers vs thesis Section 7.6.1**: uniform-ROI |B_xy| std 13.4% vs 14.9%; mean 38.5 vs 49.4 µT/A (the CAD surface sits closer to the head, and the thesis wound a hand-picked contour set); null ROI 40% (|B_xy|) or 20% (|B_y| only) vs 17%. The design targets only B_y, so B_x near the neck is unconstrained.
+- **Status**: open. With the two STLs, `CoilMesh.load` plus a radial projection would reproduce the MATLAB mesh.
+
+## M8. No saved coil STLs; MATLAB mesh orientation — recorded for context
+
+- The plan's S5.4 *R* check (Hausdorff distance to the saved `Gx_*_3d.stl` and per-winding STLs) is not possible: no coil STLs are saved in the repository. S5.4 is validated analytically instead (watertight solids, exact volume and ribbon area).
+- The saved Gx mesh is inconsistently wound (6,032 of 7,568 faces point inward). The CoilDesign toolbox doesn't need consistent winding because `basisFunction4` orients each face away from `coil.center`. Python does the same in `StreamFunctionDesign` (`CoilMesh.facing_away_from`), which is what makes the saved stream function reproducible. For surfaces that aren't star-shaped about a center, `CoilMesh.oriented` gives consistent winding instead.
+- **Status**: no action needed.
+
