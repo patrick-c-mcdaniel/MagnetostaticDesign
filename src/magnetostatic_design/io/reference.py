@@ -39,6 +39,7 @@ __all__ = [
     "load_magnet_roi",
     "load_mat",
     "load_optimization_result",
+    "reference_file",
     "reference_root",
 ]
 
@@ -85,11 +86,15 @@ def reference_root() -> Path:
     )
 
 
-def _resolve(relpath: str | Path, root: Path | None) -> Path:
+def reference_file(relpath: str | Path, root: Path | None = None) -> Path:
+    """Path of a file in the reference folder (``matlab/``); raises if it is missing."""
     path = (root or reference_root()) / relpath
     if not path.is_file():
         raise ReferenceDataNotFoundError(f"reference file not found: {path}")
     return path
+
+
+_resolve = reference_file
 
 
 def load_mat(relpath: str | Path, root: Path | None = None) -> dict[str, object]:

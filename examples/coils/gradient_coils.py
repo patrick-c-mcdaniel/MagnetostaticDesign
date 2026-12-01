@@ -15,7 +15,8 @@ One parameterized pipeline for the three MATLAB copies (``genMesh_G*``, ``OptSet
    ROI volume, wire length and resistance.
 6. **export**: 2D ribbons, 3D windings (combined and one STL each), 1.074 mm wide.
 
-For Gx, the result is compared with the saved MATLAB stream function and contours.
+Each coil is compared with the saved MATLAB stream function, contours and wires
+(``optresults/G*_coil_red_*``, ``cont_G*_all_*``, ``BSfiles/*.biot``).
 
 Run from the repository root::
 
@@ -28,6 +29,7 @@ Outputs go to ``outputs/gradient_coils[_quick]/``.
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import time
 from pathlib import Path
@@ -41,6 +43,7 @@ from magnetostatic_design.coils import (
     decimate,
     helmet_coil_mesh,
     isocontours,
+    read_biot,
     wire_field,
     write_windings,
 )
@@ -109,12 +112,7 @@ def check(axis: str, paths, step: float, volume: ROI) -> dict:
     g_fit = float(np.dot(coord, bz) / np.dot(coord, coord))
     dev = bz - g_fit * coord
     length = float(sum(c.length for c in paths))
-    # efficiency at the isocenter: dB_z/d(axis) per ampere in the wires
-    h = 5e-3
-    ends = np.zeros((2, 3))
-    ends[:, idx] = [-h, h]
-    b_c = wire_field(paths, 1.0, ends)[:, 2]
-    eff = float((b_c[1] - b_c[0]) / (2 * h)) * 1e3
+    eff = isocenter_efficiency(axis, paths)
     scale = abs(g_fit) * np.abs(coord).max() / 100
     return {
         "wires": len(paths),
@@ -129,9 +127,40 @@ def check(axis: str, paths, step: float, volume: ROI) -> dict:
     }  # fmt: skip
 
 
-def compare_with_saved_gx(d: StreamFunctionDesign, psi: np.ndarray, paths, root=None) -> dict:
-    s = ref.load_mat(f"{GRAD_DIR}/optresults/Gx_coil_red_Example_200626.mat", root)["coil_red"]
-    c = ref.load_mat(f"{GRAD_DIR}/optresults/cont_Gx_all_Example_200626.mat", root)["cont_Gx_all"]
+#: saved MATLAB wire files (BiotSavart format), one layer, 1 A
+BIOT_FILES = {
+    "x": "coilGxBS_Example_200626.biot",
+    "y": "coilGy_190614_v04p0.biot",
+    "z": "coilGz_190614_v05p0.biot",
+}
+
+
+def isocenter_efficiency(axis: str, paths) -> float:
+    """dB_z/d(axis) at the isocenter (mT/m per A in every wire), over ±5 mm."""
+    h = 5e-3
+    ends = np.zeros((2, 3))
+    ends[:, "xyz".index(axis)] = [-h, h]
+    b = wire_field(paths, 1.0, ends)[:, 2]
+    return float((b[1] - b[0]) / (2 * h)) * 1e3
+
+
+def _densify(paths, step: float = 2e-4) -> np.ndarray:
+    out = []
+    for c in paths:
+        p = np.vstack([c.points, c.points[:1]]) if c.closed else c.points
+        for a, b in itertools.pairwise(p):
+            n = max(2, int(np.linalg.norm(b - a) / step))
+            out.append(a + np.linspace(0, 1, n)[:, None] * (b - a))
+    return np.vstack(out)
+
+
+def compare_with_saved(axis: str, d: StreamFunctionDesign, psi: np.ndarray, paths=None,
+                       root=None) -> dict:  # fmt: skip
+    """The saved MATLAB stream function, contours and wires (``optresults``, ``BSfiles``)."""
+    g = f"G{axis}"
+    s = ref.load_mat(f"{GRAD_DIR}/optresults/{g}_coil_red_Example_200626.mat", root)["coil_red"]
+    c = ref.load_mat(f"{GRAD_DIR}/optresults/cont_{g}_all_Example_200626.mat", root)
+    c = c[f"cont_{g}_all"]
     out = {"saved_contours": len(c),
            "saved_wire_length_m": float(sum(np.linalg.norm(np.diff(x.T, axis=0), axis=1).sum()
                                             for x in c))}  # fmt: skip
@@ -142,6 +171,18 @@ def compare_with_saved_gx(d: StreamFunctionDesign, psi: np.ndarray, paths, root=
         _, k = cKDTree(d.mesh.vertices).query(s.listNode)
         out["psi_rel_rmse"] = float(np.linalg.norm(psi[k] - s.s) / np.linalg.norm(s.s))
         out["psi_correlation"] = float(np.corrcoef(psi[k], s.s)[0, 1])
+    wires = read_biot(ref.reference_file(f"{GRAD_DIR}/BSfiles/{BIOT_FILES[axis]}", root))
+    out["biot_wires"] = len(wires)
+    out["biot_wire_length_m"] = float(sum(w.length for w in wires))
+    # the .biot files run the current the other way round: report the magnitude
+    out["biot_efficiency_mT_per_m_per_A"] = abs(isocenter_efficiency(axis, wires))
+    if paths is not None:
+        from scipy.spatial import cKDTree
+
+        # distance from the saved wires (about 0.2 mm point spacing) to these wire paths
+        dist = cKDTree(_densify(paths)).query(np.vstack([w.points for w in wires]))[0]
+        out["wire_distance_median_mm"] = float(np.median(dist) * 1e3)
+        out["wire_distance_p95_mm"] = float(np.percentile(dist, 95) * 1e3)
     return out
 
 
@@ -172,8 +213,7 @@ def run(axes: str = "xyz", quick: bool = False, out_dir: Path | None = None, roo
             "two_layer_efficiency_mT_per_m_per_A": 2 * summ["efficiency_mT_per_m_per_A"],
             "two_layer_wire_length_m": 2 * summ["wire_length_m"],
         }
-        if axis == "x":
-            summ["matlab"] = compare_with_saved_gx(d, psi, paths, root)
+        summ["matlab"] = compare_with_saved(axis, d, psi, paths, root)
         exp = write_windings(d.mesh, paths, out_dir, f"G{axis}")
         summ["stl"] = {k: str(v) for k, v in exp["paths"].items()} | exp["summary"]
         d.mesh.save(out_dir / f"G{axis}_mesh.obj")
@@ -193,6 +233,16 @@ def run(axes: str = "xyz", quick: bool = False, out_dir: Path | None = None, roo
                 f"    two layers: {t['two_layer_efficiency_mT_per_m_per_A']:.3f} mT/m/A, "
                 f"{t['two_layer_wire_length_m']:.1f} m "
                 f"(thesis {eff_t:.3f} mT/m/A, {len_t:.1f} m)"
+            )
+            mt = summ["matlab"]
+            psi_txt = (f"psi relative RMS difference {mt['psi_rel_rmse']:.1e}, "
+                       if "psi_rel_rmse" in mt else "")  # fmt: skip
+            print(
+                f"    vs MATLAB: {psi_txt}saved wires {mt['biot_wires']}, "
+                f"{mt['biot_wire_length_m']:.1f} m, "
+                f"{mt['biot_efficiency_mT_per_m_per_A']:.3f} mT/m/A; distance to them "
+                f"median {mt['wire_distance_median_mm']:.2f} mm, "
+                f"95% {mt['wire_distance_p95_mm']:.2f} mm"
             )
     (out_dir / "results.json").write_text(json.dumps(results, indent=1))
     return results

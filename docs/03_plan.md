@@ -167,25 +167,34 @@ The point-dipole model matches rigid cuboids to 0.09% of the shim field; with μ
 - Imported helmet mesh + analytic mesh merge, generalized Tikhonov, and contours/STL.
 - Validation: *R* vs `coil_red_RFLR_Example_200626.mat` and the saved RF STLs.
 
-**M5 results (2026-12-01).** The coil code is in `magnetostatic_design.coils` (`mesh`, `stream`, `contours`, `windings`); there is no inductance matrix yet (optional in S5.2). Validation, all in `tests/test_coils.py` (15 tests, 2 slow):
+**M5 results (2026-12-01).** The coil code is in `magnetostatic_design.coils` (`mesh`, `stream`, `contours`, `windings`); there is no inductance matrix yet (optional in S5.2). Validation, all in `tests/test_coils.py` (24 tests, 6 slow):
 
-- *R* `helmet_coil_mesh` reproduces the saved Gx mesh (3,817 vertices) vertex for vertex, with the same faces and one 64-vertex boundary loop.
-- *R* The Gx solve reproduces `Gx_coil_red_Example_200626.mat`: correlation 0.999999995, relative RMS difference 1.1e-4, same target fit error (0.1346). The key was the toolbox's orientation rule: every triangle faces away from the coil center, face by face (`CoilMesh.facing_away_from`); the saved mesh is inconsistently wound.
-- *R* Gx wires: 64 closed contours, 41.40 m vs 41.67 m in `cont_Gx_all_Example_200626.mat` (87 pieces there).
+- *R* `helmet_coil_mesh` reproduces the saved Gx, Gy and Gz meshes vertex for vertex, with the same faces. The RF mesh, moved onto the CAD helmet with `project_radially` (as `genMesh_import_RF`), reproduces `mesh_interp_200119_v01.obj` (3,233 vertices, same faces, within the OBJ's 6 decimals).
+- *R* The Gx, Gy and Gz solves reproduce the saved stream functions (`G*_coil_red_Example_200626.mat`) to a relative RMS difference of about 1e-4. The key was the toolbox's orientation rule: every triangle faces away from the coil center, face by face (`CoilMesh.facing_away_from`); the saved meshes are inconsistently wound.
+- *R* The wires lie within 0.12 to 0.16 mm (median; 95th percentile 0.55 to 1.2 mm) of MATLAB's final wire files (`BSfiles/*.biot`, read with `read_biot`), and give the same isocenter efficiency to 0.2%.
+- *R* The RF solve (targets identical to the saved `rk`, `Btarg`) agrees with `coil_red_RFLR_Example_200626.mat` to 3.4% (correlation 0.9995); the field homogeneity differs by 0.3 percentage points (mismatches M7).
 - *A* Flat annulus: sheet field vs the closed form to 2.4e-4, resistance to 0.02%, contours are circles, winding solids watertight with the exact volume. *C* 20 wires vs the sheet: 2e-4 with centered levels, 4.8% with MATLAB's levels (they leave out the outer half steps).
-- *A* All 64 + 64 + 96 gradient windings and 20 RF windings are watertight, and `write_windings` runs on a real mesh without the optional `rtree` package. There are no saved coil STLs in the repository to compare with (mismatches M8).
+- *A* All 64 + 64 + 96 gradient windings and 20 RF windings are watertight, and `write_windings` runs without the optional `rtree` package.
 
-Gradient coils (`examples/coils/gradient_coils.py`, about 2 minutes for all three), two layers as built, vs thesis Section 7.5:
+Gradient coils (`examples/coils/gradient_coils.py`, about 2 to 4 minutes for all three), two layers as built:
 
-| Coil | Efficiency (mT/m/A) | Thesis | Wire length (m) | Thesis | Max / rms linearity error |
-|---|---|---|---|---|---|
-| Gx | 0.584 | 0.488 | 82.8 | 84.7 | 11.6% / 2.3% |
-| Gy | 0.947 | 0.946 | 84.5 | 84.6 | 5.0% / 1.3% |
-| Gz | 1.075 | 1.081 | 94.5 | 91.1 | 3.9% / 1.0% |
+| Coil | Efficiency (mT/m/A) | MATLAB wires | Thesis | Wire length (m) | Thesis | Max / rms linearity error |
+|---|---|---|---|---|---|---|
+| Gx | 0.584 | 0.585 | 0.488 | 82.8 | 84.7 | 11.6% / 2.3% |
+| Gy | 0.947 | 0.948 | 0.946 | 84.5 | 84.6 | 5.0% / 1.3% |
+| Gz | 1.075 | 1.077 | 1.081 | 94.5 | 91.1 | 3.9% / 1.0% |
 
-Gx is about 20% more efficient than the thesis value although its stream function matches MATLAB (mismatches M6). The two-layer AWG18 resistance estimate for Gx, 1.73 Ω, is close to the measured 1.69 Ω.
+The thesis Gx efficiency doesn't match MATLAB's own saved Gx design (mismatches M6). The two-layer AWG18 resistance estimate for Gx, 1.73 Ω, is close to the measured 1.69 Ω.
 
-RF coil (`examples/coils/rf_coil.py`, about 70 s): hemisphere-capped cylinder (radius 102.5 mm) with the face opening cut out, B_y = 1 in the head region and 0 toward the neck, standard Tikhonov with λ = 6e-6 (the MATLAB setup uses standard, not generalized, Tikhonov). 20 wires, 9.6 m. Uniform-ROI |B_xy|: mean 38.5 µT/A with 13.4% std (thesis 49.4 µT/A, 14.9%); null ROI 40% of the uniform mean for |B_xy|, 20% for |B_y| alone (thesis 17%). The CAD helmet surface the thesis mesh was projected onto, and the saved RF results, are not in the repository (mismatches M7).
+RF coil (`examples/coils/rf_coil.py`, about 1 to 2 minutes): on the CAD helmet, B_y = 1 in the head region and 0 toward the neck, standard Tikhonov with λ = 6e-6 (the MATLAB setup uses standard, not generalized, Tikhonov). Over the uniform region, |B_xy| per ampere:
+
+| Wires | Mean (µT/A) | Std | Null region |B_xy| |
+|---|---|---|---|
+| Python, 16 levels, automatic (20 wires, 10.6 m) | 41.2 | 13.9% | 39.7% |
+| MATLAB, final hand-picked (14 wires, 10.3 m) | 48.0 | 13.7% | 39.1% |
+| Thesis Section 7.6.1 | 49.4 | 14.9% | 17% |
+
+The efficiency difference comes from the wire set (MATLAB's levels and hand-picked contours), not the stream function. The thesis's null-region figure must have been computed differently (mismatches M7). `--ideal` designs on the plain cylinder and hemisphere instead.
 
 Not ported: the inductance matrix, and the manual RF contour editing in `proc_RF_*` (smoothing in a spherical frame, 14 of 22 contours picked by hand, mirroring, bending the contours under the nose onto a nose STL).
 

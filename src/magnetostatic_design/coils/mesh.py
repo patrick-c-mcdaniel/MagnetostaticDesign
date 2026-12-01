@@ -28,6 +28,7 @@ __all__ = [
     "cylinder_mesh",
     "helmet_coil_mesh",
     "merge_meshes",
+    "project_radially",
     "spherical_cap_mesh",
 ]
 
@@ -354,3 +355,47 @@ def helmet_coil_mesh(
     if annulus_width is not None:
         parts.append(annulus_mesh(x_max, r_cyl - annulus_width, r_cyl, n_annulus, n_circ))
     return merge_meshes(*parts)
+
+
+def _angular_coordinates(v: np.ndarray):
+    """MATLAB's map for the helmet cap: polar angle from -x, azimuth atan2(y, z)."""
+    x, y, z = v.T
+    phi = np.arctan2(y, z)
+    theta = np.arctan2(np.hypot(y, z), -x)
+    uv = np.column_stack([theta * np.cos(phi), theta * np.sin(phi)])
+    return uv, np.linalg.norm(v, axis=1), theta, phi
+
+
+def project_radially(
+    mesh: CoilMesh, surface: np.ndarray | trimesh.Trimesh | CoilMesh, keep=None
+) -> CoilMesh:
+    """Move each vertex along its ray from the origin onto another surface.
+
+    As ``genMesh_import_RF_200119_v01.m``: the radius of ``surface`` (points, or a mesh
+    whose vertices are used) is interpolated linearly over the angular map
+    ``(θ cos φ, θ sin φ)``, θ the polar angle from -x and φ = atan2(y, z), and each
+    vertex keeps its direction. ``keep`` is an optional function of an (n, 3) array
+    that returns a mask; it is applied to the surface points and to the vertices, as in
+    MATLAB. Vertices outside ``keep``, or outside the surface's angular hull, are
+    removed with their faces (``remove_vertices``).
+    """
+    from scipy.interpolate import LinearNDInterpolator
+
+    pts = np.asarray(getattr(surface, "vertices", surface), float)
+    if keep is not None:
+        pts = pts[keep(pts)]
+    uv, r, _, _ = _angular_coordinates(np.unique(pts, axis=0))
+    # coincident map points (as scatteredInterpolant): average their radii
+    uvu, inv = np.unique(uv, axis=0, return_inverse=True)
+    inv = inv.ravel()
+    radius = LinearNDInterpolator(uvu, np.bincount(inv, r) / np.bincount(inv))
+    v = mesh.vertices
+    uvm, _, theta, phi = _angular_coordinates(v)
+    rn = radius(uvm)
+    if keep is not None:
+        rn[~keep(v)] = np.nan
+    drop = np.isnan(rn)
+    rn = np.where(drop, 0.0, rn)
+    st = np.sin(theta)
+    new = np.column_stack([-rn * np.cos(theta), rn * st * np.sin(phi), rn * st * np.cos(phi)])
+    return CoilMesh(new, mesh.faces).remove_vertices(drop)

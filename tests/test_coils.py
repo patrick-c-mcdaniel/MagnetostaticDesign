@@ -1,7 +1,10 @@
 """Stream-function coil design (plan steps S5.1 to S5.4)."""
 
+import itertools
+
 import numpy as np
 import pytest
+import trimesh
 from scipy import ndimage
 
 from magnetostatic_design.coils import (
@@ -15,6 +18,8 @@ from magnetostatic_design.coils import (
     field_of_stream_function,
     helmet_coil_mesh,
     isocontours,
+    project_radially,
+    read_biot,
     resistance_matrix,
     surface_normals,
     tikhonov,
@@ -27,6 +32,12 @@ from magnetostatic_design.geometry import MU0
 from magnetostatic_design.io.reference import load_magnet_roi, load_mat
 
 GRAD_DIR = "ExampleScripts/HeadOptimizedGradient"
+RF_DIR = "ExampleScripts/HeadOptimizedRFCoil"
+GRAD_BIOT = {
+    "x": "coilGxBS_Example_200626.biot",
+    "y": "coilGy_190614_v04p0.biot",
+    "z": "coilGz_190614_v05p0.biot",
+}
 
 
 def _annulus(r_a=0.03, r_b=0.1, n_r=12, n_c=96):
@@ -92,6 +103,69 @@ def test_helmet_mesh_reproduces_gx_mesh(ref_root):
     loops = m.boundary_loops()
     assert len(loops) == 1 and len(loops[0]) == 64
     np.testing.assert_allclose(np.linalg.norm(m.vertices[loops[0], 1:], axis=1), 0.147, atol=1e-6)
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize(("axis", "r_cyl", "r_sph"), [("y", 0.180, 0.195), ("z", 0.183, 0.198)])
+def test_helmet_mesh_reproduces_gy_gz_meshes(ref_root, axis, r_cyl, r_sph):
+    """R: Gy and Gz meshes (3 and 6 mm further out, no annulus) vs the saved OBJ files."""
+    o = CoilMesh.load(ref_root / GRAD_DIR / "mesh" / f"meshG{axis}_Example_200626.obj")
+    m = helmet_coil_mesh(r_cyl=r_cyl, r_sph=r_sph, annulus_width=None)
+    assert m.n_vertices == o.n_vertices and m.n_faces == o.n_faces
+    np.testing.assert_allclose(m.vertices, o.vertices, atol=1e-6)
+    np.testing.assert_array_equal(m.faces, o.faces)
+
+
+def _rf_keep(v):
+    return (v[:, 0] < 0.2) & ((v[:, 0] < 0.09346) | (v[:, 2] > -0.03914))
+
+
+def _rf_mesh(ref_root):
+    cad = trimesh.load(
+        ref_root / RF_DIR / "mesh_import" / "Helmet_v6p1_RFsurfonly_200119_v02_meter_bin.stl",
+        process=False,
+    )
+    m = helmet_coil_mesh(r_cyl=0.1025, r_sph=0.1025, x_max=0.168, annulus_width=None)
+    return project_radially(m, cad, _rf_keep)
+
+
+@pytest.mark.reference
+def test_rf_mesh_on_cad_helmet_reproduces_saved_mesh(ref_root):
+    """R: hemisphere-capped cylinder, face cut, moved onto the CAD helmet (genMesh_import_RF)."""
+    m = _rf_mesh(ref_root)
+    o = CoilMesh.load(ref_root / RF_DIR / "mesh" / "mesh_interp_200119_v01.obj")
+    assert m.n_vertices == o.n_vertices == 3233 and m.n_faces == o.n_faces == 6374
+    np.testing.assert_allclose(m.vertices, o.vertices, atol=1e-6)
+    np.testing.assert_array_equal(m.faces, o.faces)
+
+
+def test_project_radially_onto_a_sphere():
+    """A: projecting onto points of a sphere puts every vertex on it, keeping directions."""
+    m = helmet_coil_mesh(r_cyl=0.1, r_sph=0.1, x_max=0.15, n_circ=32, annulus_width=None)
+    rng = np.random.default_rng(1)
+    u = rng.normal(size=(20000, 3))
+    sphere = 0.12 * u / np.linalg.norm(u, axis=1, keepdims=True)
+    keep = lambda v: v[:, 0] < 0.05  # noqa: E731
+    p = project_radially(m, sphere, keep)
+    kept = m.vertices[keep(m.vertices)]
+    assert p.n_vertices <= len(kept) and p.n_vertices > 0.9 * len(kept)
+    np.testing.assert_allclose(np.linalg.norm(p.vertices, axis=1), 0.12, rtol=2e-3)
+    d0 = kept / np.linalg.norm(kept, axis=1, keepdims=True)
+    d1 = p.vertices / np.linalg.norm(p.vertices, axis=1, keepdims=True)
+    assert np.abs(d1[:, None] - d0[None]).sum(axis=2).min(axis=1).max() < 1e-12
+
+
+def test_read_biot(tmp_path):
+    """The BiotSavart wire format written by the MATLAB scripts."""
+    f = tmp_path / "w.biot"
+    f.write_text(
+        "Info {BiotSavart 4.1 data file}\n\nWire {\nname {Wire 1}\npath {\n"
+        "start 0 0 0\ngoto 1 0 0\ngoto 1 1 0\ngoto 0 0 0\n}\n}\n"
+        "Wire {\nname {Wire 2}\npath {\nstart 0 0 1\ngoto 0 0 2\n}\n}\n"
+    )
+    a, b = read_biot(f)
+    assert a.closed and len(a.points) == 3 and a.length == pytest.approx(2 + np.sqrt(2))
+    assert not b.closed and b.length == pytest.approx(1.0)
 
 
 def test_mesh_io_roundtrip(tmp_path):
@@ -252,6 +326,65 @@ def test_gx_contours_and_wires(gx, ref_root):
     bw = wire_field(wires, levels[1] - levels[0], d.points)[:, 2]
     bs = d.field(psi)[:, 2]
     assert np.linalg.norm(bw - bs) / np.linalg.norm(bs) < 1e-2
+
+
+@pytest.mark.slow
+@pytest.mark.reference
+def test_gx_wires_match_saved_matlab_wires(gx, ref_root):
+    """R: Gx wires vs the saved MATLAB wires (BSfiles): efficiency and centerlines."""
+    from scipy.spatial import cKDTree
+
+    d, psi, _ = gx
+    wires = [decimate(c) for c in isocontours(d.mesh, psi, contour_levels(psi, 30))]
+    saved = read_biot(ref_root / GRAD_DIR / "BSfiles" / GRAD_BIOT["x"])
+    assert len(saved) == 87
+
+    def eff(paths):
+        b = wire_field(paths, 1.0, np.array([[-5e-3, 0, 0], [5e-3, 0, 0]]))[:, 2]
+        return (b[1] - b[0]) / 1e-2
+
+    # the saved file runs the current the other way round
+    assert abs(eff(wires)) == pytest.approx(abs(eff(saved)), rel=5e-3)  # 0.292 mT/m/A
+    dense = []
+    for c in wires:
+        p = np.vstack([c.points, c.points[:1]])
+        for a, b in itertools.pairwise(p):
+            n = max(2, int(np.linalg.norm(b - a) / 2e-4))
+            dense.append(a + np.linspace(0, 1, n)[:, None] * (b - a))
+    dist = cKDTree(np.vstack(dense)).query(np.vstack([w.points for w in saved]))[0]
+    assert np.median(dist) < 0.5e-3 and np.percentile(dist, 95) < 2e-3  # 0.16 / 1.2 mm
+
+
+@pytest.mark.slow
+@pytest.mark.reference
+@pytest.mark.parametrize(("axis", "r_cyl", "r_sph"), [("y", 0.180, 0.195), ("z", 0.183, 0.198)])
+def test_gy_gz_designs_reproduce_saved_stream_functions(ref_root, axis, r_cyl, r_sph):
+    """R: Gy and Gz (targets swept by 2 voxels) vs the saved MATLAB stream functions."""
+    saved = load_mat(f"{GRAD_DIR}/optresults/G{axis}_coil_red_Example_200626.mat", ref_root)
+    saved = saved["coil_red"]
+    pts = gradient_targets(ref_root, shift=2)
+    mesh = CoilMesh(saved.listNode, saved.listTriangle - 1)
+    d = StreamFunctionDesign(mesh, pts, 5e-4 * pts[:, "xyz".index(axis)], "z")
+    psi = d.solve(1e-6)
+    assert np.linalg.norm(psi - saved.s) / np.linalg.norm(saved.s) < 5e-4  # about 1e-4
+
+
+@pytest.mark.slow
+@pytest.mark.reference
+def test_rf_design_matches_saved_stream_function(ref_root):
+    """R: the RF coil (B_y target, λ = 6e-6) vs the saved MATLAB stream function.
+
+    Agreement is 3.4% (correlation 0.9995), not the 1e-4 of the gradient coils; the
+    target points, mesh and boundary match exactly (docs/mismatches.md, M7).
+    """
+    saved = load_mat(f"{RF_DIR}/optresults/coil_red_RFLR_Example_200626.mat", ref_root)
+    saved = saved["coil_red"]
+    setup = load_mat(f"{RF_DIR}/precomp/OptSetupRFLR_Example_200626.mat", ref_root)
+    mesh = CoilMesh(saved.listNode, saved.listTriangle - 1)
+    d = StreamFunctionDesign(mesh, setup["rk"], setup["Btarg"], "y")
+    psi = d.solve(setup["reg"])
+    assert np.linalg.norm(psi - saved.s) / np.linalg.norm(saved.s) < 0.05
+    assert np.corrcoef(psi, saved.s)[0, 1] > 0.999
 
 
 # ------------------------------------------------------------------------------ S5.4

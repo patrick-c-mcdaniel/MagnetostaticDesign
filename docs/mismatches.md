@@ -44,24 +44,25 @@ Each entry gives what was compared, the numbers, the suspected causes, what was 
 - **Resolution in practice**: with the Python GA, the two-option problem works better on its own: 0.692 mT (0.703 mT in a full solve with material response), better than the thesis shim as built. The example's "buildable" recipe does that.
 - **Status**: open, low priority; no code change planned unless Patrick wants MATLAB's operators reproduced.
 
-## M6. Gx gradient efficiency: Python vs thesis
+## M6. Gx gradient efficiency: thesis vs MATLAB
 
-- **Compared**: isocenter efficiency of the Gx wires (Biot-Savart, 1 A per wire, finite difference over ±5 mm), two layers, vs thesis Section 7.5.
-- **Numbers**: Python 0.584 mT/m/A vs thesis 0.488 (+20%). Gy: 0.947 vs 0.946; Gz: 1.075 vs 1.081. Wire lengths agree to within 2% for Gx and Gy (82.8 vs 84.7 m, 84.5 vs 84.6 m), 4% for Gz.
-- **What matches**: the Gx stream function reproduces the saved MATLAB result (relative RMS difference 1.1e-4) and the saved Gx contours have nearly the same total length (41.67 vs 41.40 m per layer). So the difference is downstream of the solve.
-- **Possible causes, not checked**: the thesis value may be for a different Gx variant (Fig. 7-22 compares Gx with and without the annulus), for the hand-edited contour set as wound, or measured at a different point than the isocenter. The saved `.biot` files and the Bfield-of-wires scripts would settle it.
-- **Status**: open for review by Patrick.
+- **Compared**: isocenter efficiency (Biot-Savart, 1 A per wire, finite difference over ±5 mm), two layers, vs thesis Section 7.5.
+- **Numbers**: Python 0.584 mT/m/A; MATLAB's own saved Gx wires (`BSfiles/coilGxBS_Example_200626.biot`) 0.585; thesis 0.488 (both about 20% higher). Gy: 0.947 / 0.948 / 0.946; Gz: 1.075 / 1.077 / 1.081.
+- **What this shows**: Python reproduces the saved MATLAB design (stream function to 1e-4, wires to 0.16 mm median, efficiency to 0.1%), so the difference is between the thesis figure and the saved Gx design, not in the Python code.
+- **Context (Patrick, 2026-12-01)**: there was a major discrepancy between the measured and simulated Gx efficiencies for this design. The thesis value may come from a different Gx variant (Fig. 7-22 compares Gx with and without the annulus) or a different computation.
+- **Status**: open, recorded; no code change planned.
 
-## M7. RF coil: missing CAD surface and saved results
+## M7. RF coil: stream function vs MATLAB, and the thesis figures
 
-- **Missing**: `mesh_import/Helmet_v6p1_RFsurfonly_200119_v02_meter_bin.stl` (the CAD helmet surface the RF mesh was projected onto), `STL_import/Helmet_v6p1_nose_v01_200120_meter_bin.stl`, and `optresults/coil_red_RFLR_Example_200626.mat`. The S5.6 *R* validation planned against the saved RF result is not possible.
-- **What Python does instead**: designs on the ideal surface (cylinder and hemisphere of radius 102.5 mm, the face opening cut as in `genMesh_import_RF_200119_v01.m`). In that script the cylinder mask is `x >= 0.2`, which is empty, so effectively all kept vertices go through the spherical projection; the cut condition is the same either way.
-- **Numbers vs thesis Section 7.6.1**: uniform-ROI |B_xy| std 13.4% vs 14.9%; mean 38.5 vs 49.4 µT/A (the CAD surface sits closer to the head, and the thesis wound a hand-picked contour set); null ROI 40% (|B_xy|) or 20% (|B_y| only) vs 17%. The design targets only B_y, so B_x near the neck is unconstrained.
-- **Status**: open. With the two STLs, `CoilMesh.load` plus a radial projection would reproduce the MATLAB mesh.
+- **Data**: the CAD helmet surface (`mesh_import/` and `STL_import/Helmet_v6p1_RFsurfonly_200119_v02_meter_bin.stl`, identical files), the saved mesh, setup, stream function and wires are all in `matlab/` (an earlier copy used for development lacked them).
+- **Mesh and targets**: reproduced exactly (`project_radially`; the targets equal the saved `rk` and `Btarg`). In `genMesh_import_RF_200119_v01.m` the "cylinder" mask `x >= 0.2` is empty, so all kept vertices go through the spherical-map projection.
+- **Stream function**: 3.4% relative RMS difference (correlation 0.9995), against about 1e-4 for the three gradient coils with the same code. Ruled out: the mesh (solving on the saved mesh gives the same 3.4%), the boundary (the same 90 vertices at ψ = 0), face orientation (unambiguous on this surface), the quadrature rule (1-, 3- and 7-point rules all give 3.3 to 3.4%) and λ (the best λ, 6.19e-6, still gives 3.2%). Under the Python field matrix, the Python ψ has a slightly lower Tikhonov objective than the saved one, so MATLAB's field matrix differs slightly for this problem; the RF solution is also sensitive (a 10% change of λ changes ψ by about 5%). The field homogeneity of the two differs by 0.3 percentage points.
+- **Wires vs thesis**: MATLAB's final 14 wires give 48.0 µT/A with 13.7% std over the uniform region (thesis 49.4 µT/A, 14.9%), but 39% in the null region for |B_xy| (21% for |B_y| alone) vs 17% in the thesis. Python's automatic 20 wires: 41.2 µT/A, 13.9%, 39.7%. The lower efficiency is from the wire set (MATLAB's `genisocont_sphcord_v2` levels and the hand-picked contours).
+- **Status**: open, low priority. The design is usable as is.
 
-## M8. No saved coil STLs; MATLAB mesh orientation — recorded for context
+## M8. Saved coil STLs and MATLAB mesh orientation — recorded for context
 
-- The plan's S5.4 *R* check (Hausdorff distance to the saved `Gx_*_3d.stl` and per-winding STLs) is not possible: no coil STLs are saved in the repository. S5.4 is validated analytically instead (watertight solids, exact volume and ribbon area).
-- The saved Gx mesh is inconsistently wound (6,032 of 7,568 faces point inward). The CoilDesign toolbox doesn't need consistent winding because `basisFunction4` orients each face away from `coil.center`. Python does the same in `StreamFunctionDesign` (`CoilMesh.facing_away_from`), which is what makes the saved stream function reproducible. For surfaces that aren't star-shaped about a center, `CoilMesh.oriented` gives consistent winding instead.
+- The plan's S5.4 *R* check was a Hausdorff distance to the saved STLs. The saved STLs (`STL/STL3D/Gx_191008_v05p4_3d.stl` and others) carry 2019 dates in their names, are in metres, and are built differently (more facets, other end caps), so a surface distance mixes in the solid construction. The wire centerlines are compared instead, against MATLAB's final wire files: 0.12 to 0.16 mm median distance for Gx, Gy, Gz (test `test_gx_wires_match_saved_matlab_wires`). For Gx, the bounding boxes of the 3D STLs agree to 0.2 mm, and sampled surface points are 2.2 mm apart (median).
+- The saved meshes are inconsistently wound (for Gx, 6,032 of 7,568 faces point inward). The CoilDesign toolbox doesn't need consistent winding because `basisFunction4` orients each face away from `coil.center`. Python does the same in `StreamFunctionDesign` (`CoilMesh.facing_away_from`), which is what makes the saved stream functions reproducible. For surfaces that aren't star-shaped about a center, `CoilMesh.oriented` gives consistent winding instead.
+- The MATLAB `.biot` files run the current the opposite way to the Python wires (negative efficiencies); magnitudes are compared.
 - **Status**: no action needed.
-

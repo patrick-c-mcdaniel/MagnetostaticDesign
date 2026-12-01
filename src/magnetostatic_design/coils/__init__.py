@@ -12,6 +12,7 @@ from magnetostatic_design.coils.contours import (
     contour_levels,
     decimate,
     isocontours,
+    read_biot,
     wire_field,
 )
 from magnetostatic_design.coils.mesh import (
@@ -20,6 +21,7 @@ from magnetostatic_design.coils.mesh import (
     cylinder_mesh,
     helmet_coil_mesh,
     merge_meshes,
+    project_radially,
     spherical_cap_mesh,
 )
 from magnetostatic_design.coils.stream import (
@@ -54,6 +56,8 @@ __all__ = [
     "helmet_coil_mesh",
     "isocontours",
     "merge_meshes",
+    "project_radially",
+    "read_biot",
     "resistance_matrix",
     "spherical_cap_mesh",
     "surface_normals",

@@ -25,6 +25,7 @@ __all__ = [
     "contour_levels",
     "decimate",
     "isocontours",
+    "read_biot",
     "wire_field",
 ]
 
@@ -176,3 +177,29 @@ def wire_field(contours: list[Contour], current: float, points: np.ndarray) -> n
         wires.append(magpy.current.Polyline(current=current, vertices=p))
     pts = np.asarray(points, float).reshape(-1, 3)
     return np.asarray(magpy.getB(magpy.Collection(*wires), pts)).reshape(-1, 3)
+
+
+def read_biot(path, *, tol: float = 1e-6) -> list[Contour]:
+    """Wire paths from a BiotSavart ``.biot`` file, as the MATLAB scripts write them.
+
+    Each ``path { start ... goto ... }`` block becomes a :class:`Contour` with level
+    0 (levels aren't stored). A path whose last point repeats its first within ``tol``
+    (m) is returned closed, without the repeated point. The file's current and wire
+    directions are kept as written.
+    """
+    paths: list[list[list[float]]] = []
+    with open(path) as f:
+        for line in f:
+            words = line.split()
+            if not words:
+                continue
+            if words[0] == "start":
+                paths.append([[float(w) for w in words[1:4]]])
+            elif words[0] == "goto" and paths:
+                paths[-1].append([float(w) for w in words[1:4]])
+    out = []
+    for p in paths:
+        a = np.asarray(p)
+        closed = len(a) > 2 and np.linalg.norm(a[0] - a[-1]) <= tol
+        out.append(Contour(a[:-1] if closed else a, 0.0, bool(closed)))
+    return out
