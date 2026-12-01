@@ -256,3 +256,49 @@ def plot_meshes(meshes: dict, *, units: str = "mm", height: int = 650):
         margin={"l": 0, "r": 0, "t": 30, "b": 0},
     )  # fmt: skip
     return fig
+
+
+def plot_coil(
+    mesh,
+    psi: np.ndarray | None = None,
+    contours=None,
+    *,
+    units: str = "mm",
+    height: int = 650,
+    title: str | None = None,
+):
+    """Interactive 3D view (plotly) of a coil: surface, stream function and wire paths.
+
+    ``mesh`` is a ``coils.CoilMesh`` (or anything with ``vertices`` and ``faces``);
+    ``psi`` colors the surface by the stream function at the vertices; ``contours`` is a
+    list of ``coils.Contour`` wire paths, drawn as lines (red where the current runs in
+    the path direction of a positive level, blue for negative).
+    """
+    import plotly.graph_objects as go
+
+    scale = 1e3 if units == "mm" else 1.0
+    v = np.asarray(mesh.vertices) * scale
+    f = np.asarray(mesh.faces)
+    surf = {"x": v[:, 0], "y": v[:, 1], "z": v[:, 2], "i": f[:, 0], "j": f[:, 1], "k": f[:, 2]}
+    if psi is None:
+        traces = [go.Mesh3d(**surf, color="#c8c8c8", opacity=0.5, name="surface")]
+    else:
+        traces = [go.Mesh3d(**surf, intensity=np.asarray(psi), colorscale="RdBu_r",
+                            opacity=0.9 if contours is None else 0.6, name="ψ",
+                            colorbar={"title": "ψ (A)", "len": 0.6})]  # fmt: skip
+    for c in contours or []:
+        p = np.vstack([c.points, c.points[:1]]) if c.closed else c.points
+        p = p * scale
+        traces.append(go.Scatter3d(
+            x=p[:, 0], y=p[:, 1], z=p[:, 2], mode="lines", showlegend=False,
+            line={"color": "#b2182b" if c.level >= 0 else "#2166ac", "width": 4},
+        ))  # fmt: skip
+    fig = go.Figure(traces)
+    fig.update_layout(
+        height=height,
+        title=title,
+        scene={"aspectmode": "data", "xaxis_title": f"x ({units})",
+               "yaxis_title": f"y ({units})", "zaxis_title": f"z ({units})"},
+        margin={"l": 0, "r": 0, "t": 30 if title else 0, "b": 0},
+    )  # fmt: skip
+    return fig
