@@ -1,0 +1,96 @@
+site_name: magnetostatic-design
+site_description: Target-field design of permanent-magnet arrays and coils for low-field MRI
+repo_url: https://github.com/patrick-c-mcdaniel/MagnetostaticDesign
+repo_name: MagnetostaticDesign
+edit_uri: ""
+copyright: BSD 3-Clause License, Patrick C. McDaniel
+
+docs_dir: docs
+exclude_docs: |
+  *.pdf
+  README.md
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - content.code.copy
+  palette:
+    - scheme: default
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - scheme: slate
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+  - pymdownx.arithmatex:
+      generic: true
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_style: numpy
+            show_source: false
+            show_root_heading: false
+            show_root_full_path: false
+            members_order: source
+            heading_level: 2
+            show_signature_annotations: true
+            separate_signature: true
+            filters: ["!^_"]
+
+validation:
+  links:
+    not_found: warn
+    absolute_links: info
+    unrecognized_links: info
+
+nav:
+  - Home: index.md
+  - Quick start: quickstart.md
+  - Examples: examples.md
+  - API reference:
+      - api/index.md
+      - Magnet arrays:
+          - geometry: api/geometry.md
+          - fields: api/fields.md
+          - metrics: api/metrics.md
+          - multipole: api/multipole.md
+          - library: api/library.md
+          - model: api/model.md
+          - design: api/design.md
+          - buildable: api/buildable.md
+          - discrete: api/discrete.md
+          - shim: api/shim.md
+          - export: api/export.md
+          - former: api/former.md
+      - Coils:
+          - coils.mesh: api/coils_mesh.md
+          - coils.stream: api/coils_stream.md
+          - coils.contours: api/coils_contours.md
+          - coils.windings: api/coils_windings.md
+      - Plots and data:
+          - viz: api/viz.md
+          - io.reference: api/io_reference.md
+  - Mismatches: mismatches.md
+  - Changelog: changelog.md
+  - Development:
+      - Findings (MATLAB code): 01_findings.md
+      - Requirements: 02_requirements.md
+      - Plan and results: 03_plan.md
