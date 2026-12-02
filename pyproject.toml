@@ -12,8 +12,9 @@ license-files = ["LICENSE"]
 authors = [{ name = "Patrick C. McDaniel" }]
 requires-python = ">=3.13"
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.13",
     "Topic :: Scientific/Engineering :: Physics",
@@ -35,6 +36,12 @@ dev = [
     "pytest>=8.3",
     "ruff>=0.8",
 ]
+docs = [
+    "mkdocs>=1.6",
+    "mkdocs-material>=9.5",
+    "mkdocstrings[python]>=0.27",
+    "ruff>=0.8",  # signature formatting in the API reference
+]
 notebook = [
     "jupyterlab>=4.3",
     "ipykernel>=6.29",
@@ -44,12 +51,25 @@ notebook = [
 
 [project.urls]
 Repository = "https://github.com/patrick-c-mcdaniel/MagnetostaticDesign"
+Changelog = "https://github.com/patrick-c-mcdaniel/MagnetostaticDesign/blob/HEAD/CHANGELOG.md"
 
 [tool.hatch.version]
 path = "src/magnetostatic_design/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/magnetostatic_design"]
+
+# the sdist leaves out the MATLAB reference data (matlab/), the thesis PDF and the
+# examples; tests that need the reference data skip without it
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src/magnetostatic_design",
+    "/tests",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE",
+    "/pyproject.toml",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -64,11 +64,12 @@ def test_shim_blocks_orientation_and_moment():
     np.testing.assert_allclose(np.linalg.norm(b.dipole_moments[b.present], axis=1), 2 * M_STEP)
 
 
-def test_point_dipoles_match_rigid_blocks():
+@pytest.mark.reference
+def test_point_dipoles_match_rigid_blocks(ref_root):
     """C: 1/4" x 1/4" x 1/8" shims as point dipoles vs magpylib cuboids, 25 mm and more away."""
     lay = helmet_shim_layout()
     b = shim_blocks(lay, np.full(890, INCH / 8), material=Material(remanence=1.38, mu_r=1.0))
-    roi = load_magnet_roi()
+    roi = load_magnet_roi(ref_root)
     pts = np.column_stack([g[roi.roi_surface] for g in (roi.grid_x, roi.grid_y, roi.grid_z)])
     exact = compute_field(b, pts, material_response=False)
     dip = np.einsum("minj,nj->mi", dipole_field_matrix(pts, lay.positions), b.dipole_moments)

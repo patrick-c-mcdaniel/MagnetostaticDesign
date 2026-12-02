@@ -239,12 +239,17 @@ def uniform_cuboid_moments(
     rotations : (N, 3, 3) local-to-global rotation matrices (default: identity).
     origin : expansion point (default: 0).
 
+    Returns
+    -------
+    list
+        Over l = 0..lmax, (2l+1,) arrays, or (N, 2l+1) arrays (one row per cuboid) if
+        ``per_cuboid``.
+
+    Notes
+    -----
     The moments are exact: they integrate the surface charge ``M . n`` over each face
     with Gauss-Legendre quadrature, which is exact for the degree-l polynomials
     ``r^l Y_lm``.
-
-    Returns a list over l = 0..lmax of (2l+1,) arrays, or of (N, 2l+1) arrays (one row
-    per cuboid) if ``per_cuboid``.
     """
     dims = np.atleast_2d(np.asarray(dimensions, float))
     mag = np.atleast_2d(np.asarray(magnetization, float))

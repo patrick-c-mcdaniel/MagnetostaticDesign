@@ -179,7 +179,11 @@ def capped_least_squares(
     if state is None:
         rho = float(np.trace(hessian) / np.trace(gtg))
         x = np.linalg.solve(hessian, rhs)
-        z = _project_disks((g @ x).reshape(f, 3), j_max)
+        gx = (g @ x).reshape(f, 3)
+        peak = float((np.linalg.norm(gx, axis=1) / j_max).max())
+        if peak <= 1:  # the cap isn't active: the unconstrained minimum is the answer
+            return x, {"iterations": 0, "peak_ratio": peak, "state": (gx, np.zeros((f, 3)), rho)}
+        z = _project_disks(gx, j_max)
         u = np.zeros((f, 3))
     else:
         z, u, rho = state
@@ -195,7 +199,8 @@ def capped_least_squares(
         r_p = np.linalg.norm(gx - z)
         r_d = rho * np.linalg.norm(g.T @ (z - z_old).ravel())
         eps_p = tol * max(np.linalg.norm(gx), np.linalg.norm(z))
-        eps_d = tol * rho * np.linalg.norm(g.T @ u.ravel())
+        # (with an absolute floor: u stays 0 while no face is at the cap)
+        eps_d = tol * max(rho * np.linalg.norm(g.T @ u.ravel()), 1e-3 * np.linalg.norm(rhs))
         if r_p <= eps_p and r_d <= eps_d:
             break
         if it % 25 == 0 and eps_p > 0 and eps_d > 0:  # residual balancing

@@ -21,7 +21,7 @@
 | M3 Continuous B0 design (Ch. 7) | parametrization, optimizer, rounding/post-processing, the helmet example | S3.1–S3.4 |
 | M4 Discrete designs | GA framework, shim array example | S4.1–S4.2 |
 | M5 Coils | stream-function BEM, Tikhonov, contours, winding STLs, gradient + RF examples, minimum wire spacing and smoothing | S5.1–S5.7 |
-| M6 Release | docs, quick start, v0.1.0 | S6.1 |
+| M6 Release | docs, quick start, v0.1.0 (done) | S6.1 |
 
 ## 3. Steps
 
@@ -222,6 +222,8 @@ Not ported: the inductance matrix, and the manual RF contour editing in `proc_RF
 
 **S6.1 Documentation and v0.1.0** (S)
 - README quick start, an examples index, API docs (e.g. mkdocs + mkdocstrings), mismatch summary, changelog, version tag (Patrick tags and pushes).
+
+**M6 results (2026-12-01).** Version 0.1.0. `README.md` with a quick start; `docs/quickstart.md` (a Halbach ring, a gradient coil with and without a 3 mm wire spacing, the thesis magnet), whose code `tests/test_docs.py` runs; a MkDocs site (`mkdocs.yml`, theme Material, API reference from the docstrings with mkdocstrings; `pip install -e ".[docs]"`, `mkdocs serve`) that builds with `--strict`; `docs/examples.md`; `CHANGELOG.md`; a summary table at the top of `docs/mismatches.md`. Packaging: the sdist holds only the package, the tests and the top-level files (the MATLAB data and the thesis PDF stay out); from the sdist, with the wheel installed and no reference data, the tests pass or skip (one test that loaded the ROI without the `ref_root` fixture was fixed). CI gains a documentation job and a package job (build, install the wheel, run the sdist's tests), and two older notebooks were fixed for `ruff check .`. `capped_least_squares` now returns at once when the cap isn't active (it used to run to `max_iter`). Summary notebook: `examples/milestones/M6_release.ipynb`.
 
 ## 4. Risks and how the plan handles them
 

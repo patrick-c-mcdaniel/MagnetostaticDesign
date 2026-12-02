@@ -24,5 +24,6 @@ jupyter lab
 | [`milestones/M3_continuous_design.ipynb`](milestones/M3_continuous_design.ipynb) | Milestone M3 summary: test results and a walk through the helmet design pipeline |
 | [`milestones/M4_discrete_design.ipynb`](milestones/M4_discrete_design.ipynb) | Milestone M4 summary: test results, the discrete framework on small problems, and the shim array |
 | [`milestones/M5_coils.ipynb`](milestones/M5_coils.ipynb) | Milestone M5 summary: test results, the stream-function method on a flat annulus with known answers, and the gradient and RF results, with the wire spacing comparison |
+| [`milestones/M6_release.ipynb`](milestones/M6_release.ipynb) | Milestone M6 summary (v0.1.0): versions, the full fast test suite, the documentation build, the quick-start examples with plots, and the key validation numbers and open mismatches of all milestones |
 
 Generated files go to `outputs/` (git-ignored).

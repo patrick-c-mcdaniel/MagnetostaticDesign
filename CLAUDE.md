@@ -4,13 +4,13 @@ Standing instructions for Claude (and other contributors) working in this reposi
 
 ## What this repo is
 
-MagnetostaticDesign: target-field design of permanent-magnet arrays, passive shims, and gradient/RF coils for a portable head-optimized MRI, from Patrick McDaniel's PhD thesis ("Computational design and fabrication of portable MRI systems", MIT EECS, 2020; PDF in `docs/`). The original MATLAB code lives in `matlab/`. A clean Python rewrite is in progress.
+MagnetostaticDesign: target-field design of permanent-magnet arrays, passive shims, and gradient/RF coils for a portable head-optimized MRI, from Patrick McDaniel's PhD thesis ("Computational design and fabrication of portable MRI systems", MIT EECS, 2020; PDF in `docs/`). The original MATLAB code lives in `matlab/`. The Python rewrite (`magnetostatic-design`) reached v0.1.0 with milestone M6.
 
 ## Layout
 
 - `matlab/`: original MATLAB code and data. This is the read-only reference spec.
-- `docs/`: thesis PDF and per-phase docs (`01_findings.md`, `02_requirements.md`, ...). Read these first.
-- `src/magnetostatic_design/`: the pip-installable package `magnetostatic-design` (BSD 3-Clause; to be created).
+- `docs/`: thesis PDF, per-phase docs (`01_findings.md`, `02_requirements.md`, `03_plan.md`; read these first), and the user documentation built by MkDocs (`mkdocs.yml`: `index.md`, `quickstart.md`, `examples.md`, `api/`). `mkdocs build --strict` must pass; the quick-start code is run by `tests/test_docs.py`. Keep `CHANGELOG.md` up to date.
+- `src/magnetostatic_design/`: the pip-installable package `magnetostatic-design` (BSD 3-Clause).
 - `tests/`: pytest suite.
 - `examples/`: scripts and notebooks that apply the package to the thesis designs.
 - `outputs/`: generated files (git-ignored).

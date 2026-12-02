@@ -36,6 +36,9 @@ MU0 = 4e-7 * np.pi  #: vacuum permeability, T*m/A
 class Material:
     """A linear permanent-magnet material (straight-line demagnetization curve).
 
+    The constitutive relation is ``B = mu0 * mu_r * H + Br``, as in COMSOL's
+    "remanent flux density" model.
+
     Parameters
     ----------
     remanence : float, T
@@ -44,9 +47,6 @@ class Material:
         Relative recoil permeability. ``mu_r = 1`` means an ideal, rigid magnet.
     name : str
         Label only.
-
-    The constitutive relation is ``B = mu0 * mu_r * H + Br``, as in COMSOL's
-    "remanent flux density" model.
     """
 
     remanence: float = 1.42

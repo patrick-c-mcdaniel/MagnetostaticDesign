@@ -1,22 +1,32 @@
 # MagnetostaticDesign
 
-The MagnetostaticDesign toolbox allows for target-field design of permanent magnet arrays and quasi-static EM coils. This toolbox accompanies my PhD thesis:
+Target-field design of permanent-magnet arrays and quasi-static electromagnetic coils
+for low-field MRI. This toolbox accompanies my PhD thesis:
 
-   Patrick C McDaniel. "Computational design and fabrication of portable MRI systems". MIT dept of EECS (2020)
+   Patrick C. McDaniel, "Computational design and fabrication of portable MRI systems",
+   MIT Department of Electrical Engineering and Computer Science, 2020.
 
-This toolbox allows for:
-- Field simulation of permanent magnet/electromagnet structures
-- Specification of arbitrary target volume + magnet/coil geometry
-- Magnet/coil design optimization
-- Conversion to STL model for subsequent CAD, processing, or manufacturing steps
+`magnetostatic-design` (in `src/`) is the Python version. It needs no MATLAB, no COMSOL
+and no paid solvers. The original MATLAB toolbox and its saved results are kept in
+`matlab/` as the reference (see `matlab/README_matlab.md`), and every thesis design is
+checked against them.
 
-## Status
+What it does:
 
-A Python rewrite (`magnetostatic-design`, in `src/`) is in progress. It needs no MATLAB or COMSOL. The original MATLAB implementation is kept in `matlab/` as the reference (see `matlab/README_matlab.md`). Planning and design documents are in `docs/`: start with `docs/README.md`.
+- **Magnet arrays**: the field of arrays of cuboid permanent magnets with their
+  demagnetization; optimization of a block array for a homogeneous target field over a
+  region of interest; rounding to stock block sizes, overlap removal, block specs.
+- **Discrete designs and passive shims**: each position picks one of a few options,
+  solved with a genetic algorithm.
+- **Coils**: gradient and RF coils on arbitrary surfaces by the stream-function method,
+  with an optional minimum spacing between wires; wire paths, their field, smoothing.
+- **Fabrication**: STL files for magnet blocks, a 3D-printable former that holds them,
+  shim trays, and coil windings.
 
 ## Install (Python >= 3.13)
 
-Clone the repository, then create a virtual environment in the repository root and install the package in editable mode with the development tools.
+Clone the repository, then create a virtual environment in the repository root and
+install the package in editable mode.
 
 Windows (PowerShell):
 
@@ -25,7 +35,7 @@ cd MagnetostaticDesign
 py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-python -m pip install -e ".[dev]"
+python -m pip install -e ".[dev,notebook]"
 ```
 
 If PowerShell refuses to run `Activate.ps1`, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.
@@ -37,18 +47,61 @@ cd MagnetostaticDesign
 python3.13 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -e ".[dev]"
+python -m pip install -e ".[dev,notebook]"
 ```
+
+Extras: `dev` (pytest, ruff), `notebook` (JupyterLab, pandas, for the examples), `docs`
+(MkDocs, to build the documentation).
+
+## Quick start
+
+The field of a ring of eight 1" N52 cubes (a small Halbach dipole), with the magnets'
+demagnetization:
+
+```python
+import numpy as np
+
+from magnetostatic_design import metrics
+from magnetostatic_design.fields import compute_field
+from magnetostatic_design.geometry import BlockArray, Material
+
+INCH = 0.0254
+a = 2 * np.pi * np.arange(8) / 8
+blocks = BlockArray(
+    positions=0.08 * np.column_stack([np.cos(a), np.zeros(8), np.sin(a)]),
+    dimensions=np.full((8, 3), INCH),
+    euler_deg=np.column_stack([np.full(8, 90.0), 180 - np.degrees(2 * a), np.zeros(8)]),
+    material=Material(remanence=1.42, mu_r=1.05),
+)
+B = compute_field(blocks, np.zeros((1, 3)))  # T, at the center: about 43 mT along +z
+```
+
+[`docs/quickstart.md`](docs/quickstart.md) continues with a gradient coil and the
+thesis magnet. The examples in [`examples/`](examples/README.md) redo every thesis
+design (magnet, former, shims, gradient and RF coils) as notebooks and scripts.
+
+## Documentation
+
+- [`docs/quickstart.md`](docs/quickstart.md): install and first steps.
+- The API reference is built from the docstrings: `pip install -e ".[docs]"`, then
+  `mkdocs serve` (or `mkdocs build`) in the repository root.
+- [`docs/mismatches.md`](docs/mismatches.md): where Python, MATLAB, COMSOL and the
+  thesis disagree, and what is known about why.
+- [`CHANGELOG.md`](CHANGELOG.md).
+- The development documents (findings on the MATLAB code, requirements, the plan with
+  every milestone's validation results) are in [`docs/`](docs/README.md).
 
 ## Run the tests
 
 ```bash
 pytest            # fast suite
-pytest -m slow    # long-running checks (e.g. full-design field solves against COMSOL)
+pytest -m slow    # long-running checks (full-design solves against COMSOL and MATLAB)
 ruff check . && ruff format --check .
 ```
 
-Tests that compare against the saved MATLAB/COMSOL outputs read them from `matlab/`. They are skipped if that folder is missing.
+Tests that compare against the saved MATLAB/COMSOL outputs read them from `matlab/`. They
+are skipped if that folder is missing; set `MAGNETOSTATIC_DESIGN_REFERENCE` to use a copy
+elsewhere.
 
 ## License
 

@@ -4,6 +4,19 @@ Discrepancies between the Python results, the saved MATLAB/COMSOL outputs, and t
 
 Each entry gives what was compared, the numbers, the suspected causes, what was tried, and the status.
 
+## Summary (v0.1.0)
+
+| # | What disagrees | Size | Status |
+|---|---|---|---|
+| [M1](#m1-saved-comsol-field-map-vs-thesis-homogeneity-figures) | Homogeneity of the saved COMSOL field map vs the thesis figures | 1.93% vs 1.09 / 1.46% range | explained, assuming the thesis used ψ = 0 |
+| [M2](#m2-magpylib-full-design-field-vs-saved-comsol-field-resolved) | Python vs COMSOL field of the thesis magnet | 0.60% RMSE, now 0.074% | resolved (a rotation convention) |
+| [M3](#m3-block-self-demagnetization-corrections-python-vs-comsol-pf_1p05_) | Single-block demagnetization corrections vs the MATLAB library | up to 4.4% of a degree-3 term; 0.0095% of the design field | explained (MATLAB kept only the axial charge) |
+| [M4](#m4-optimized-homogeneity-python-vs-thesis-not-a-mismatch-recorded-for-context) | Python's optimized magnet vs the thesis designs | 0.055 vs 0.76 mT range | context only |
+| [M5](#m5-half-block-dummy-option-in-the-shim-ga-matlab-vs-python) | Half-block option in the shim GA | 3 vs 4 half blocks; 0.80 vs 0.72 mT | open, low priority |
+| [M6](#m6-gx-gradient-efficiency-thesis-vs-matlab) | Gx efficiency: Python and MATLAB's saved wires vs the thesis | 0.584 vs 0.488 mT/m/A (two layers) | open; the built Gx also measured differently from simulation |
+| [M7](#m7-rf-coil-stream-function-vs-matlab-and-the-thesis-figures) | RF coil stream function vs MATLAB; null-region field vs the thesis | 3.4% RMS; 39% vs 17% | open, low priority |
+| [M8](#m8-saved-coil-stls-and-matlab-mesh-orientation-recorded-for-context) | Saved coil STLs; MATLAB mesh winding | n/a | context only |
+
 ## M1. Saved COMSOL field map vs thesis homogeneity figures
 
 - **Compared**: `matlab/ExampleScripts/HeadOptimizedMagnetArray/COMSOLfiles/DataFiles/Dat_example_200625_N026_w0_Br1p42_mur1p05_20200625T142950_vol7m.txt` over `ROImsk_or_vol` (11,617 voxels) vs thesis §7.3.

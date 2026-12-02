@@ -9,6 +9,6 @@ The original MATLAB code is kept in the repository's ``matlab/`` directory as th
 reference specification.
 """
 
-__version__ = "0.0.1"
+__version__ = "0.1.0"
 
 __all__ = ["__version__"]
