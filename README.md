@@ -16,7 +16,7 @@ files. The files in this directory tree are not in the tidiest shape; some of th
 require paid software to use (eg Matlab, Comsol).
 
 The rest of the repository contains a port of this matlab mess into python, along with 
-better documentatoin and jupyter notebooks for specific design examples. This toolbox
+better documentation and jupyter notebooks for specific design examples. This toolbox
 requires no $$$ software - it only requires python and an army of PyPI libraries. 
 
 This python library was lovingly vibecoded (starting from the existing Matlab code and 
