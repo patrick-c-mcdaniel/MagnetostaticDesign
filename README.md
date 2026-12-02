@@ -1,10 +1,32 @@
 # MagnetostaticDesign
 
-Target-field design of permanent-magnet arrays and quasi-static electromagnetic coils
-for low-field MRI. This toolbox accompanies my PhD thesis:
+## Summary (written by a human)
+
+This repository contains code for target-field design of permanent-magnet arrays and 
+quasi-static electromagnetic coils for low-field MRI. It accompanies the PhD thesis:
 
    Patrick C. McDaniel, "Computational design and fabrication of portable MRI systems",
-   MIT Department of Electrical Engineering and Computer Science, 2020.
+   MIT Department of Electrical Engineering and Computer Science, 2020. 
+   [https://hdl.handle.net/1721.1/129296](https://hdl.handle.net/1721.1/129296)
+
+The `matlab/` directory contains the original, hand-written code and CAD files created
+as part of this thesis work. These are mostly kept as a reference. This directory tree
+contains matlab *.m files, Comsol model files, experimental field maps, and CAD/geometry
+files. The files in this directory tree are not in the tidiest shape; some of them also
+require paid software to use (eg Matlab, Comsol).
+
+The rest of the repository contains a port of this matlab mess into python, along with 
+better documentatoin and jupyter notebooks for specific design examples. This toolbox
+requires no $$$ software - it only requires python and an army of PyPI libraries. 
+
+This python library was lovingly vibecoded (starting from the existing Matlab code and 
+the PhD thesis mentioned above) using Opus 5.5. Outside of this 
+Summary section of the Readme, all of the code and documentation was written by our 
+new AI overlords. I have validated that the visualizations generated for the Helmet 
+Magnet example look coorect, but have not reviewed all the code, documentation, and 
+examples. This remains an ongoing process.
+
+## Summary (not written by a human)
 
 `magnetostatic-design` (in `src/`) is the Python version. It needs no MATLAB, no COMSOL
 and no paid solvers. The original MATLAB toolbox and its saved results are kept in
