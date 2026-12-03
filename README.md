@@ -23,7 +23,7 @@ This python library was lovingly vibecoded (starting from the existing Matlab co
 the PhD thesis mentioned above) using Opus 5.5. Outside of this 
 Summary section of the Readme, all of the code and documentation was written by our 
 new AI overlords. I have validated that the visualizations generated for the Helmet 
-Magnet example look coorect, but have not reviewed all the code, documentation, and 
+Magnet example look correct, but have not reviewed all the code, documentation, and 
 examples. This remains an ongoing process.
 
 ## Summary (not written by a human)
